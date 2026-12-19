@@ -123,10 +123,24 @@ describe("materializeTree", () => {
     const { manifest, source } = snapshot(files);
     await expect(materializeTree(manifest, source, { budget: { maxEntriesPerFolder: 20 } }))
       .rejects.toMatchObject({ errorClass: "invalid-input" });
-    await expect(materializeTree(manifest, source, { budget: { maxObjectsPerPush: 10 } }))
-      .rejects.toMatchObject({ errorClass: "invalid-input" });
     await expect(materializeTree(manifest, source, { budget: { maxFileBytes: 1 } }))
       .rejects.toMatchObject({ errorClass: "invalid-input" });
+    await expect(materializeTree(manifest, source, { budget: { maxFileBytes: 0 } }))
+      .rejects.toMatchObject({ errorClass: "invalid-input" });
+  });
+
+  it("leaves push-size limits to the push builder, which sees only new objects", async () => {
+    const files = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`dir/${i}.md`, `${i}`]));
+    const { manifest, source } = snapshot(files);
+    const tree = await materializeTree(manifest, source, { budget: { maxObjectsPerPush: 10, maxPackBytes: 10 } });
+    expect(tree.objects.length).toBeGreaterThan(10);
+  });
+
+  it("never lets a budget override exceed the provider limits", async () => {
+    const big = new Uint8Array(32 * 1024 * 1024 + 1);
+    const { manifest, source } = snapshot({ "big.bin": big });
+    await expect(materializeTree(manifest, source, { budget: { maxFileBytes: 1024 ** 3 } }))
+      .rejects.toMatchObject({ errorClass: "invalid-input", message: expect.stringContaining("file-too-large") });
   });
 
   it("handles a large tree within the budget", async () => {
@@ -140,6 +154,12 @@ describe("materializeTree", () => {
 });
 
 describe("asset manifests", () => {
+  it("refuses metadata that canonical JSON cannot encode as invalid-input", () => {
+    const bad = { schema: "zudo-artifacts-store/asset-manifest" as const, version: 1 as const, assets: [{ ...asset("a", "a.png"), meta: { ratio: 1.5 } }] };
+    expect(() => normalizeAssetManifest(bad)).toThrow(ArtifactsStoreError);
+    expect(() => normalizeAssetManifest(bad)).toThrow(expect.objectContaining({ errorClass: "invalid-input" }));
+  });
+
   it("serializes canonically regardless of asset order and meta key order", () => {
     const one = encodeAssetManifest({ schema: "zudo-artifacts-store/asset-manifest", version: 1, assets: [
       { ...asset("b", "b.png"), meta: { width: 10, excluded: false } }, asset("a", "a.png"),
