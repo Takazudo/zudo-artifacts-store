@@ -155,9 +155,13 @@ snapshot and transport tasks. Everything is subject to review until 0.1.0.
 - `portableSegment(name)` and `allocatePortablePaths(entries, previous)`
   *(planned)*: deterministic escaping for names that are valid in the
   application but not portable (`con`, trailing dots, `straße` next to
-  `strasse`). Paths are **sticky**: `previous` is the stable-key → path
-  assignment of the last committed tree, and every entry whose logical path is
-  unchanged keeps its committed path. Only newcomers and entries whose logical
+  `strasse`). Signature:
+  `allocatePortablePaths(entries: readonly PathAllocationEntry[], previous: PathAssignments): PathAssignments`,
+  where an entry is `{ key, logicalPath }`, `key` is the application's stable
+  id (a page or category id, never a path), and `PathAssignments` is
+  `ReadonlyMap<key, { logicalPath, path }>` *(types scaffolded)*. Paths are
+  **sticky**: every entry whose key is in `previous` with the same logical path
+  keeps its committed path. Only newcomers and entries whose logical
   path really changed are (re)escaped, so adding a colliding sibling never
   renames an existing file.
 - `canonicalJson`, `canonicalDigest`, `sha256Hex` *(scaffolded)*: an application

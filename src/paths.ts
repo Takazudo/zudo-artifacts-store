@@ -58,3 +58,26 @@ export function checkPortablePath(path: unknown, budget = DEFAULT_DELIVERY_BUDGE
 export function pathCollisionKey(path: string): string {
   return path.normalize("NFC").toUpperCase().normalize("NFC");
 }
+
+/** One tree entry to place. `key` is the application's stable id (e.g. a page or category id). */
+export interface PathAllocationEntry {
+  key: string;
+  /** The path the application would like, before portability escaping. */
+  logicalPath: string;
+}
+
+/** What the last committed tree assigned to one stable key. */
+export interface CommittedPathAssignment {
+  logicalPath: string;
+  path: string;
+}
+
+/**
+ * Input and output of `allocatePortablePaths(entries, previous)`:
+ * `(entries: readonly PathAllocationEntry[], previous: PathAssignments) => PathAssignments`.
+ * An entry whose key is in `previous` with the same `logicalPath` keeps its
+ * committed `path`; only new keys and keys whose logical path changed are
+ * escaped and de-collided. The result is stored by the application and passed
+ * as `previous` next time.
+ */
+export type PathAssignments = ReadonlyMap<string, CommittedPathAssignment>;
