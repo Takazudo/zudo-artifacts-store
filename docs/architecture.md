@@ -188,12 +188,16 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
   read, so traversal, `.git` aliases, case or Unicode aliases and file versus
   directory clashes fail as `invalid-input` without I/O. Each file is read once
   and checked against its manifest size and SHA-256 (`integrity` on mismatch).
-  The budget (file size, push bytes, entries per folder, objects per push) is
-  enforced as `invalid-input`. The asset manifest is written at
+  The tree checks only per-file size and entries per folder (`invalid-input`);
+  per-push bytes and object counts belong to the push builder, which sees only
+  the objects the remote is missing. Budget overrides may lower the defaults
+  but are clamped to `ARTIFACTS_PROVIDER_LIMITS`. The asset manifest is written at
   `.zudo-artifacts/assets.json` by default.
 - `normalizeAssetManifest(manifest)`, `encodeAssetManifest(manifest)`
   *(implemented)*: validate an asset manifest and sort it by id; encode it as
   canonical JSON plus a trailing newline, the exact bytes stored in Git.
+  Asset `meta` must be canonical-JSON encodable (integers only, no floats);
+  anything else is `invalid-input`.
 - `referencedAssetIds(manifest)` *(implemented)*: the sorted asset ids a
   snapshot (or asset manifest) references, so the application can protect them
   (including those of queued intents) from garbage collection.
@@ -279,9 +283,16 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
     every asset. A failure or denial refuses the whole export as `invalid-input`.
   - The archive is a streaming zip: stored entries, UTF-8 names, data
     descriptors, CRC-32, and ZIP64 records whenever a size, offset or count
-    needs them. A fixed `modifiedAt` makes identical inputs give identical
-    archives. Memory is bounded by one snapshot file, one asset chunk and the
-    central directory.
+    needs them. Entries are in path order and `modifiedAt` is fixed, so the
+    same snapshot gives a byte-identical archive whatever the manifest order.
+    Memory is bounded by one snapshot file, one asset chunk and the central
+    directory. On an integrity error or a consumer cancel, the open asset body
+    is cancelled.
+  - The report path and its parent directories are reserved; a snapshot path
+    that clashes with them refuses the export.
+  - Hashing runs in JavaScript at roughly 30 MB/s of CPU, so a multi-gigabyte
+    export exceeds default Worker CPU limits. Raise the limit or run very
+    large exports through `./node` or a container.
   - Every byte is checked against the manifest size and SHA-256 while it
     streams. A missing asset is skipped and reported as `asset-missing`; a size
     or hash mismatch errors the stream as `integrity`. It never substitutes

@@ -2,7 +2,7 @@ import { canonicalJson } from "./canonical.js";
 import { ArtifactsStoreError } from "./errors.js";
 import { encodeBlob, encodeTree, type GitTreeEntry } from "./git/objects.js";
 import { createSha256 } from "./hash.js";
-import { DEFAULT_DELIVERY_BUDGET, type DeliveryBudget } from "./limits.js";
+import { ARTIFACTS_PROVIDER_LIMITS, DEFAULT_DELIVERY_BUDGET, type DeliveryBudget } from "./limits.js";
 import { checkPortablePath, pathCollisionKey } from "./paths.js";
 import {
   DEFAULT_ASSET_MANIFEST_PATH, type AssetManifestV1, type FileMode, type GitObjectId, type JsonValue,
@@ -39,6 +39,21 @@ function checkPath(path: unknown, budget: DeliveryBudget, label: string): string
   return result.path;
 }
 
+/** Merges overrides over the defaults; provider-backed values can be lowered, never raised past the provider limits. */
+function clampBudget(overrides: Partial<DeliveryBudget> = {}): DeliveryBudget {
+  const merged: DeliveryBudget = { ...DEFAULT_DELIVERY_BUDGET, ...overrides };
+  for (const [key, value] of Object.entries(merged)) {
+    if (!Number.isSafeInteger(value) || value <= 0) invalid(`budget-${key}`);
+  }
+  return {
+    ...merged,
+    maxPackBytes: Math.min(merged.maxPackBytes, ARTIFACTS_PROVIDER_LIMITS.maxPushBytes),
+    maxObjectsPerPush: Math.min(merged.maxObjectsPerPush, ARTIFACTS_PROVIDER_LIMITS.maxObjectsPerPush),
+    maxFileBytes: Math.min(merged.maxFileBytes, ARTIFACTS_PROVIDER_LIMITS.maxFileBytes),
+    maxEntriesPerFolder: Math.min(merged.maxEntriesPerFolder, ARTIFACTS_PROVIDER_LIMITS.maxEntriesPerFolder),
+  };
+}
+
 /** Validates an asset manifest and returns it with assets in canonical (id) order. */
 export function normalizeAssetManifest(manifest: AssetManifestV1, budget: DeliveryBudget = DEFAULT_DELIVERY_BUDGET): AssetManifestV1 {
   if (manifest?.schema !== "zudo-artifacts-store/asset-manifest" || manifest.version !== 1 || !Array.isArray(manifest.assets)) {
@@ -56,6 +71,13 @@ export function normalizeAssetManifest(manifest: AssetManifestV1, budget: Delive
     if (!Number.isSafeInteger(asset.byteLength) || asset.byteLength < 0) invalid("asset-byte-length");
     if (typeof asset.sha256 !== "string" || !SHA256.test(asset.sha256)) invalid("asset-sha256");
     if (typeof asset.mediaType !== "string" || asset.mediaType.length === 0 || asset.mediaType.length > 255) invalid("asset-media-type");
+    if (asset.meta !== undefined) {
+      try {
+        canonicalJson(asset.meta);
+      } catch {
+        invalid("asset-meta");
+      }
+    }
   }
   const assets = [...manifest.assets].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return { schema: manifest.schema, version: 1, assets };
@@ -89,7 +111,7 @@ export async function materializeTree(
   source: SnapshotByteSource,
   options: { budget?: Partial<DeliveryBudget> } = {},
 ): Promise<MaterializedTree> {
-  const budget: DeliveryBudget = { ...DEFAULT_DELIVERY_BUDGET, ...options.budget };
+  const budget = clampBudget(options.budget);
   if (manifest?.schema !== "zudo-artifacts-store/snapshot" || manifest.version !== 1 || !Array.isArray(manifest.files)) {
     invalid("snapshot-manifest-shape");
   }
@@ -115,14 +137,11 @@ export async function materializeTree(
     planned.push({ path, mode: file.mode, file });
   }
   planned.push({ path: assetPath, mode: "100644", file: null });
-  let totalBytes = assetBytes.byteLength;
-  for (const { path, file } of planned) {
+  for (const { path } of planned) {
     const parts = path.split("/");
     for (let i = 1; i < parts.length; i++) claim(parts.slice(0, i).join("/"), true);
     claim(path, false);
-    totalBytes += file?.byteLength ?? 0;
   }
-  if (totalBytes > budget.maxPackBytes) invalid("snapshot-too-large");
 
   const root: Directory = { files: new Map(), dirs: new Map() };
   const blobs = new Map<GitObjectId, EncodedGitObject>();
@@ -168,7 +187,6 @@ export async function materializeTree(
   const rootId = build(root, "");
 
   const objects = [...blobs.values(), ...trees.values()];
-  if (objects.length > budget.maxObjectsPerPush) invalid("snapshot-too-many-objects");
   entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return { root: rootId, objects, entries };
 }

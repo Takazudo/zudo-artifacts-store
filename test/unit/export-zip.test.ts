@@ -104,6 +104,48 @@ describe("createZipExport", () => {
     expect(sha256(two)).toBe(sha256(one));
   });
 
+  it("is independent of manifest file and asset order", async () => {
+    const base = fixture().options;
+    const reordered = structuredClone(base.manifest);
+    reordered.files.reverse();
+    reordered.assets.assets.reverse();
+    const one = await collect((await exportZip(base)).stream);
+    const two = await collect((await exportZip({ ...base, manifest: reordered })).stream);
+    expect(sha256(two)).toBe(sha256(one));
+  });
+
+  it("cancels the asset body when the export aborts", async () => {
+    const { options } = fixture();
+    let cancelled: unknown;
+    const bytes = encoder.encode("captured");
+    const manifest = structuredClone(options.manifest);
+    manifest.assets.assets = [{ id: "img-x", path: "assets/x.png", byteLength: bytes.byteLength, sha256: sha256(bytes), mediaType: "image/png" }];
+    const assets = {
+      open: async () => new ReadableStream<Uint8Array>({
+        pull(controller) { controller.enqueue(encoder.encode("replaced and longer")); },
+        cancel(reason) { cancelled = reason; },
+      }),
+    };
+    const result = await exportZip({ ...options, manifest, assets });
+    await expect(collect(result.stream)).rejects.toMatchObject({ errorClass: "integrity" });
+    expect(cancelled).toBe("export-aborted");
+
+    let consumerCancelled: unknown;
+    const endless = {
+      open: async () => new ReadableStream<Uint8Array>({
+        pull(controller) { controller.enqueue(new Uint8Array(1)); },
+        cancel(reason) { consumerCancelled = reason; },
+      }),
+    };
+    manifest.assets.assets[0]!.byteLength = 1024;
+    const second = await exportZip({ ...options, manifest, assets: endless });
+    const reader = second.stream.getReader();
+    for (let i = 0; i < 20; i++) await reader.read();
+    await reader.cancel("user");
+    expect(consumerCancelled).toBe("export-aborted");
+    await expect(second.report).rejects.toBe("user");
+  });
+
   it("keeps the executable bit", async () => {
     const zip = await collect((await exportZip(fixture().options)).stream);
     const path = join(work, "modes.zip");
@@ -154,6 +196,9 @@ describe("createZipExport", () => {
     const fileVsDir = structuredClone(options.manifest);
     fileVsDir.assets.assets[0]!.path = "docs";
     await expect(exportZip({ ...options, manifest: fileVsDir })).rejects.toMatchObject({ errorClass: "invalid-input" });
+    const reportParent = structuredClone(options.manifest);
+    reportParent.files[0]!.path = ".zudo-artifacts";
+    await expect(exportZip({ ...options, manifest: reportParent })).rejects.toMatchObject({ errorClass: "invalid-input" });
   });
 
   it("enforces export limits", async () => {

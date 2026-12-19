@@ -126,7 +126,9 @@ export async function createZipExport(tree: ExportSnapshot, assetSource: AssetBy
   const reportPath = options.reportPath ?? DEFAULT_EXPORT_REPORT_PATH;
 
   const planned: Planned[] = [];
-  for (const file of manifest.files) {
+  const byPath = <T extends { path: string }>(a: T, b: T) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  // Path order makes the archive independent of manifest order, like the Git tree.
+  for (const file of [...manifest.files].sort(byPath)) {
     planned.push({ kind: "file", path: file.path, mode: file.mode, byteLength: file.byteLength, sha256: file.sha256, read: () => tree.files.read(file) });
   }
   const manifestSha = createSha256().update(assetManifestBytes).hex();
@@ -134,18 +136,24 @@ export async function createZipExport(tree: ExportSnapshot, assetSource: AssetBy
     kind: "file", path: assetManifestPath, mode: "100644", byteLength: assetManifestBytes.byteLength, sha256: manifestSha,
     read: async () => assetManifestBytes,
   });
-  for (const asset of assetManifest.assets) {
+  for (const asset of [...assetManifest.assets].sort(byPath)) {
     planned.push({ kind: "asset", path: asset.path, byteLength: asset.byteLength, sha256: asset.sha256, id: asset.id, open: () => assetSource.open(asset) });
   }
 
   // Reject every ambiguity before the first byte: an archive that later fails
   // on a path would leave a partial download.
-  const seen = new Set<string>([pathCollisionKey(reportPath)]);
+  const seen = new Set<string>();
   const directories = new Set<string>();
+  const claimPrefixes = (key: string) => {
+    const parts = key.split("/");
+    for (let i = 1; i < parts.length; i++) directories.add(parts.slice(0, i).join("/"));
+  };
   let total = 0;
   for (const path of [reportPath, assetManifestPath]) {
     if (!checkPortablePath(path).ok) throw new ArtifactsStoreError("invalid-input", "export-path-rejected");
   }
+  seen.add(pathCollisionKey(reportPath));
+  claimPrefixes(pathCollisionKey(reportPath));
   for (const entry of planned) {
     const check = checkPortablePath(entry.path);
     if (!check.ok) throw new ArtifactsStoreError("invalid-input", `export-path-rejected:${check.problem}`);
@@ -155,8 +163,7 @@ export async function createZipExport(tree: ExportSnapshot, assetSource: AssetBy
     const key = pathCollisionKey(entry.path);
     if (seen.has(key) || directories.has(key)) throw new ArtifactsStoreError("invalid-input", `export-path-collision:${entry.path}`);
     seen.add(key);
-    const parts = key.split("/");
-    for (let i = 1; i < parts.length; i++) directories.add(parts.slice(0, i).join("/"));
+    claimPrefixes(key);
     if (entry.byteLength > limits.maxEntryBytes) throw new ArtifactsStoreError("invalid-input", `export-entry-too-large:${entry.path}`);
     total += entry.byteLength;
   }
@@ -223,6 +230,7 @@ export async function createZipExport(tree: ExportSnapshot, assetSource: AssetBy
     const hash = createSha256();
     let size = 0;
     const reader = stream.getReader();
+    let finished = false;
     try {
       for (;;) {
         const { done, value } = await reader.read();
@@ -235,7 +243,10 @@ export async function createZipExport(tree: ExportSnapshot, assetSource: AssetBy
         hash.update(value);
         yield value;
       }
+      finished = true;
     } finally {
+      // On an integrity error or a consumer cancel, release the provider body instead of leaving it unread.
+      if (!finished) await reader.cancel("export-aborted").catch(() => undefined);
       reader.releaseLock();
     }
     if (size !== planned.byteLength) {
