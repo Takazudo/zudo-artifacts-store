@@ -30,3 +30,13 @@ deploys the validated package on main push or main dispatch only with
 CF_WORKERS_DEPLOY=true and the two repository secrets. To recover, run
 the workflow on current main. Verify the live site with
 `node scripts/smoke.mjs --live` from the matching build.
+
+After packaging, run `node --test scripts/deploy.test.mjs`. This exercises
+the pinned CLI against a loopback mock. The deployment script is for main
+CI only. It checks the current deployment and latest main, then uses strict
+mode for routine uploads. cf 1.1.0 refuses API-created Workers in strict CI.
+Only the verified empty bootstrap can use its conflict override, with one
+deployment, one version matching the approved fingerprint, 100% traffic
+and API provenance. Never expand this exception to another version.
+If Cloudflare reports a conflict or authorization failure, inspect the
+reported stage with the operator. Never expose raw CLI output or API bodies.

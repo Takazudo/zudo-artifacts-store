@@ -37,6 +37,7 @@ jobs:
       - run: pnpm check:html
       - run: pnpm check:site
       - run: pnpm package:production
+      - run: node --test scripts/deploy.test.mjs
       - run: pnpm exec playwright install --with-deps --only-shell chromium
       - name: Exercise production assets in Workerd and Chromium
         run: |
@@ -56,19 +57,21 @@ jobs:
           path: doc/screenshots/
           retention-days: 14
           if-no-files-found: warn
-      - name: Deploy the validated static assets
-        id: deploy
+      - name: Check latest main before deployment
+        id: current
         if: >-
           (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
           github.ref == 'refs/heads/main' && vars.CF_WORKERS_DEPLOY == 'true'
+        run: |
+          latest=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          test "$latest" = "$GITHUB_SHA"
+      - name: Check Worker state and deploy validated static assets
+        id: deploy
+        if: steps.current.outcome == 'success'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || exit 1
-          latest=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
-          test "$latest" = "$GITHUB_SHA"
-          pnpm exec cf deploy --prebuilt --mode production --no-provision > "$RUNNER_TEMP/deploy.log" 2>&1
+        run: node scripts/deploy.mjs
       - name: Verify the published files over HTTPS
         if: steps.deploy.outcome == 'success'
         run: node scripts/smoke.mjs --live
