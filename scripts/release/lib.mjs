@@ -12,9 +12,9 @@ export const repositoryUrl = `git+https://github.com/${repo}.git`;
 export const archiveName = "package.tgz";
 export const evidenceName = "evidence.json";
 export const exportsExpected = [".", "./node", "./testing"];
-// The one-time registration placeholder that npm needs before trusted publishing can be
-// configured. It is never a release and never counts as a prior stable version.
-export const bootstrapPattern = /^0\.0\.0-bootstrap(\.\d+)?$/;
+// Registration placeholders: our README-only bootstrap and npm's own staged-publishing
+// reservation. Neither is a release, and neither counts as a prior stable version.
+export const bootstrapPattern = /^0\.0\.0-(bootstrap(\.\d+)?|stage)$/;
 
 const STABLE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const SHA = /^[a-f0-9]{40}$/;
@@ -202,16 +202,27 @@ export function verifyEvidence(record, expected, bytes, inventory) {
   for (const check of record.checks) assert.equal(check.status, "passed", `consumer check ${check.id} did not pass`);
 }
 
-// Prior public versions, ignoring only the registration placeholder.
+// Prior public versions, ignoring only the registration placeholders.
 export function priorVersions(packument) {
   if (!packument) return [];
   assert.equal(packument.name, name);
   return Object.keys(packument.versions ?? {}).filter(version => !bootstrapPattern.test(version));
 }
 
-export function available(packument, version) {
+// True when CHANGELOG.md records exactly one released version and it is this one.
+export function isFirstRelease(changelogText, version) {
+  const { versions } = parseChangelog(changelogText);
+  return versions.length === 1 && versions[0] === version;
+}
+
+export function available(packument, version, { firstRelease = false } = {}) {
   stable(version);
-  assert.ok(packument, "the package is not registered on npm yet (complete the one-time registration first)");
+  // A package whose placeholder is staged but unpublished has no public document (404). That is
+  // acceptable only for the first release; later, a 404 could hide versions above this one.
+  if (!packument) {
+    assert.ok(firstRelease, "the registry has no document for this package, but this is not its first release");
+    return;
+  }
   assert.equal(packument.name, name);
   assert.ok(!Object.hasOwn(packument.versions ?? {}, version), `${version} already exists on npm`);
   for (const prior of priorVersions(packument)) {
