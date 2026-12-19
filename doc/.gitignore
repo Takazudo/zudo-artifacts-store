@@ -1,0 +1,24 @@
+# Build output
+node_modules
+dist
+.zfb
+.zfb-build/
+.zudo-doc/
+
+# macOS
+.DS_Store
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Cloudflare Build Output and local state (zfb-adapter-cloudflare / cf)
+.cloudflare/
+screenshots/

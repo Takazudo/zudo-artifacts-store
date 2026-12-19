@@ -1,0 +1,74 @@
+name: Documentation
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zudo-artifacts-store-docs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: doc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: bash scripts/release/setup-toolchain.sh
+        working-directory: .
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm build
+      - run: pnpm check:html
+      - run: pnpm check:site
+      - run: pnpm package:production
+      - run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Exercise production assets in Workerd and Chromium
+        run: |
+          node scripts/preview.mjs &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          node scripts/smoke.mjs
+          node scripts/browser.mjs
+          node scripts/screens.mjs
+      - name: Capture matching public editor screens for review
+        if: github.event_name == 'pull_request'
+        run: node scripts/screens.mjs --editor
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: documentation-screenshots
+          path: doc/screenshots/
+          retention-days: 14
+          if-no-files-found: warn
+      - name: Deploy the validated static assets
+        id: deploy
+        if: >-
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+          github.ref == 'refs/heads/main' && vars.CF_WORKERS_DEPLOY == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || exit 1
+          latest=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          test "$latest" = "$GITHUB_SHA"
+          pnpm exec cf deploy --prebuilt --mode production --no-provision > "$RUNNER_TEMP/deploy.log" 2>&1
+      - name: Verify the published files over HTTPS
+        if: steps.deploy.outcome == 'success'
+        run: node scripts/smoke.mjs --live

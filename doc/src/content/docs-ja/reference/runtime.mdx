@@ -1,0 +1,32 @@
+---
+title: "実行環境別の API"
+description: "トランスポートを選択し、永続ストアを用意します。"
+sidebar_position: 1
+---
+
+## Workers 対応の基本 API
+
+`@takazudo/zudo-artifacts-store` の `createSmartHttpTransport` を使い、Git smart HTTP でプッシュします。リポジトリ管理、トークン発行、読み取りには Artifacts バインディングを使います。[実行例](../getting-started/quick-start.mdx)も同じ通信方式です。
+
+| アプリが実装する型 | 役割 |
+| --- | --- |
+| DeliveryStore | 配信要求を順番に永続化し、リースを確認して結果を記録します。 |
+| SnapshotLoader | 保存時の参照からマニフェストと元のバイト列を取得します。 |
+| DestinationResolver | リポジトリと短期の認証情報を返します。無効時は null を返します。 |
+
+## Node とテスト
+
+`/node` は Node.js 22.12.0 以降専用で、PATH 上に Git が必要です。`/testing` は Workers と Node の両方で使えます。自作のストアは `deliveryStoreConformance` で検証できます。
+
+```ts
+import { createNativeGitTransport } from "@takazudo/zudo-artifacts-store/node";
+import { createMemoryDeliveryStore } from "@takazudo/zudo-artifacts-store/testing";
+
+const transport = createNativeGitTransport();
+const store = createMemoryDeliveryStore();
+console.log(typeof transport.push, store.job("missing"));
+```
+
+## ホスト環境との違い
+
+ローカルのシミュレーターでバインディングと通信を試せますが、本番の容量制限や拒否メッセージ、イベント順序は確認できません。処理量を決める前に [Cloudflare の最新の上限](https://developers.cloudflare.com/artifacts/platform/limits/)を確認してください。状態遷移は[設計仕様](https://github.com/Takazudo/zudo-artifacts-store/blob/main/docs/architecture.md)にあります。

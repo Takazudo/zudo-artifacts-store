@@ -1,0 +1,17 @@
+---
+title: "Assets and exports"
+description: "Keep asset bytes private and verify portable ZIP files."
+sidebar_position: 2
+---
+
+## Isolate each history
+
+Use a separate repository per project or post with a shared access policy. Check permission to read its entire history before issuing a short-lived read token. Copies may survive later deletion. The application owns retention and access decisions.
+
+## Keep original bytes
+
+Store immutable versions in private object storage. Commit only the asset manifest at `.zudo-artifacts/assets.json` by default. Include scoped IDs, portable paths, media types, sizes and SHA-256 digests. Keep credentials and signed URLs out of metadata. Use `referencedAssetIds` across retained checkpoints and pending work before garbage collection.
+
+## Export a ZIP
+
+Supply an authorized reader and limits to `createZipExport`. Consume the stream and check the report for missing assets and size or hash mismatches. Never substitute a newer version. The ZIP is unencrypted. If confidentiality requires encryption, handle it separately in the application.

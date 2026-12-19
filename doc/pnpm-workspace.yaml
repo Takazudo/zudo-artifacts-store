@@ -1,0 +1,17 @@
+packages:
+  - '.'
+allowBuilds:
+  workerd: true
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@takazudo/zfb-darwin-arm64@9.2.0'
+  - '@takazudo/zfb-darwin-x64@9.2.0'
+  - '@takazudo/zfb-linux-arm64-gnu@9.2.0'
+  - '@takazudo/zfb-linux-x64-gnu@9.2.0'
+  - '@takazudo/zfb-md-wasm@9.2.0'
+  - '@takazudo/zfb-runtime@9.2.0'
+  - '@takazudo/zfb-slugify@9.2.0'
+  - '@takazudo/zfb-win32-x64-msvc@9.2.0'
+  - '@takazudo/zfb@9.2.0'
+  - '@takazudo/zudo-doc@18.0.0'
+  - '@takazudo/zudo-artifacts-store@0.1.0'
