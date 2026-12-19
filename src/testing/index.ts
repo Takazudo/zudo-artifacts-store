@@ -5,3 +5,6 @@ export {
   faultInjectingStore, faultInjectingTransport, type FaultInjectingTransport, type StoreFaults, type TransportFault,
 } from "./faults.js";
 export { inflateZlib } from "./inflate.js";
+export {
+  deliveryStoreConformance, type DeliveryStoreConformanceCase, type DeliveryStoreUnderTest,
+} from "./store-conformance.js";
