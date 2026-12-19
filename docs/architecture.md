@@ -1,6 +1,7 @@
 # Architecture and contract
 
-Status: **draft for review**. The API is not frozen until both consumers sign off.
+Status: **frozen for 0.1.0** (signed off 2026-12-19). Changes after this point need the
+same review and a CHANGELOG entry.
 Platform facts were checked against the Cloudflare documentation on 2026-12-19.
 
 ## Goal
@@ -149,10 +150,14 @@ snapshot and transport tasks. Everything is subject to review until 0.1.0.
   application maps an entry to its own object key; the package verifies size
   and hash on every read.
 - `checkPortablePath`, `pathCollisionKey` *(scaffolded)*.
-- `portableSegment(name)` and `allocatePortablePaths(entries)` *(planned)*:
-  deterministic escaping for names that are valid in the application but not
-  portable (`con`, trailing dots, `straße` next to `strasse`). Escaping depends
-  only on the entry's stable key and name, never on insertion order.
+- `portableSegment(name)` and `allocatePortablePaths(entries, previous)`
+  *(planned)*: deterministic escaping for names that are valid in the
+  application but not portable (`con`, trailing dots, `straße` next to
+  `strasse`). Paths are **sticky**: `previous` is the stable-key → path
+  assignment of the last committed tree, and every entry whose logical path is
+  unchanged keeps its committed path. Only newcomers and entries whose logical
+  path really changed are (re)escaped, so adding a colliding sibling never
+  renames an existing file.
 - `canonicalJson`, `canonicalDigest`, `sha256Hex` *(scaffolded)*: an application
   hashes its snapshot before its database batch; delivery re-hashes the stored
   rows and refuses a mismatch as an integrity error.
@@ -274,9 +279,15 @@ Rules:
   a lost response moves the jobs to **unknown**. Unknown jobs are never resent
   blindly: reconciliation reads the remote head and checks whether the exact
   intended commit is the head or an ancestor of it.
-- Because commit inputs are deterministic, an `absent` verdict with the remote
-  head still at the expected value makes a resend safe. Any other head is a
-  **conflict**; the package never force-pushes.
+- Reconciliation has exactly three verdicts. **Present**: the intended commit
+  is the remote head or an ancestor of it, so the jobs are delivered.
+  **Absent**: the remote head is still the expected parent, so nothing landed;
+  because commit inputs are deterministic, resending the same commits is safe.
+  **Diverged**: any other head is a **destination conflict**; the package never
+  force-pushes.
+- This is the package's answer to "unknown never auto-resends": an unknown job
+  is never resent on its own. It is resent only after a reconciliation has
+  proven the remote head is still the expected parent.
 - **Refused** outcomes need proof that Git state did not change. Capacity is
   reported only for unambiguous provider text with an unchanged head.
 - No state discards an intent. Terminal failures wait for an explicit operator
@@ -353,18 +364,15 @@ Japanese and other Unicode names, nested directories, sort order of names that
 differ only by a trailing `/`, executable files, empty files, renames,
 deletions, a multi-commit chain, and paths rejected by the path policy.
 
-## Open points for sign-off
+## Decisions recorded at sign-off
 
-1. **Asset entry shape.** One consumer stores `{dir, filename, contentHash,
-   excluded, width, height}`, the other `{id, sha256, bytes, mime}`. The draft
-   uses `{id, path, byteLength, sha256, mediaType, meta?}` and leaves the rest to
-   `meta`. Both consumers' content hashes must be SHA-256 of the exact bytes.
-2. **Path collisions.** The escape helper is deterministic per stable key, but
-   adding a colliding sibling later can change how an existing entry is
-   escaped. Accept that as a recorded rename, or require the application to keep
-   escaped paths stable once committed?
-3. **Unknown outcomes.** One consumer asked that unknown never auto-resend. The
-   draft resends automatically only when reconciliation proves the head is
-   still the expected value; otherwise it stops at conflict. Confirm.
-4. **Single parent.** Commits are linear on `main`; merge commits are not
+1. **Asset entry core** is `{id, path, byteLength, sha256, mediaType, meta?}`.
+   `sha256` is always SHA-256 of the exact bytes. An application whose stored
+   content hash is something else computes SHA-256 at capture, or on first read
+   for historic assets, before the entry enters a manifest.
+2. **Sticky paths**: see `allocatePortablePaths` above.
+3. **Unknown outcomes** resend only after reconciliation proves the remote head
+   is still the expected parent; see the state rules.
+4. **History is linear**: every commit has at most one parent, only
+   `refs/heads/main` carries checkpoints, and merge commits are not produced or
    supported.

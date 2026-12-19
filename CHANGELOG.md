@@ -20,6 +20,7 @@ minor release may contain breaking changes; they are always listed under
 - The delivery state machine (`nextDeliveryState`) and its user-visible status
   projection (`deliveryStatus`).
 - An in-memory `DeliveryStore` reference implementation in `./testing`.
+- The frozen 0.1.0 contract in `docs/architecture.md`.
 
 ### Changed
 

@@ -4,8 +4,8 @@ Git-backed checkpoint delivery, versioned asset manifests and portable exports
 for [Cloudflare Artifacts](https://developers.cloudflare.com/artifacts/), built
 for Cloudflare Workers applications.
 
-> **Status:** under development, not yet on npm. The API is a draft and will
-> change before 0.1.0.
+> **Status:** under development, not yet on npm. The 0.1.0 contract is frozen
+> in [docs/architecture.md](docs/architecture.md); the implementation is in progress.
 
 ## What it does
 
