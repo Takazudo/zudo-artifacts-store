@@ -7,7 +7,7 @@ import { EMPTY_TREE_ID, compareTreeEntries, encodeBlob, encodeTree, hashObject }
 
 const repo = mkdtempSync(join(tmpdir(), "zas-objects-"));
 const git = (args: string[], input?: Uint8Array | string) =>
-  execFileSync("git", args, { cwd: repo, input, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" } }).toString().trim();
+  execFileSync("git", args, { cwd: repo, input, env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.invalid", GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.invalid" } }).toString().trim();
 git(["init", "--bare", "--quiet", "--object-format=sha1", "."]);
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
@@ -52,12 +52,34 @@ describe("Git object encoding matches real Git", () => {
     expect(hashObject("commit", content)).toBe(git(["hash-object", "-t", "commit", "-w", "--stdin"], content));
   });
 
+  it("writes trees that pass git fsck --strict", () => {
+    const blob = git(["hash-object", "-w", "--stdin"], "x");
+    const exec = git(["hash-object", "-w", "--stdin"], "#!/bin/sh\n");
+    const inner = encodeTree([{ name: "ページ.md", mode: "100644", id: blob }]);
+    const root = encodeTree([
+      { name: "a", mode: "40000", id: inner.id }, { name: "a.b", mode: "100644", id: blob },
+      { name: "a-b", mode: "100644", id: blob }, { name: "run.sh", mode: "100755", id: exec },
+    ]);
+    for (const tree of [inner, root]) expect(git(["hash-object", "-t", "tree", "-w", "--stdin"], tree.content)).toBe(tree.id);
+    const commit = git(["commit-tree", root.id, "-m", "fsck"]);
+    git(["update-ref", "refs/heads/main", commit]);
+    expect(() => git(["fsck", "--strict", "--no-dangling"])).not.toThrow();
+  });
+
+  it.each([".", "..", ".git", ".GIT", "", "a/b", "nul\0", "\ud800x"])("refuses the entry name %j", (name) => {
+    expect(() => encodeTree([{ name, mode: "100644", id: EMPTY_TREE_ID }])).toThrow();
+  });
+
+  it.each(["100664", "120000", "160000", "040000"])("refuses the mode %s", (mode) => {
+    expect(() => encodeTree([{ name: "a", mode: mode as "100644", id: EMPTY_TREE_ID }])).toThrow();
+  });
+
   it("refuses duplicate and invalid entry names", () => {
     const id = EMPTY_TREE_ID;
     expect(() => encodeTree([{ name: "a", mode: "100644", id }, { name: "a", mode: "100644", id }])).toThrow();
     expect(() => encodeTree([{ name: "a/b", mode: "100644", id }])).toThrow();
-    // Not adjacent after sorting: "a" < "a.txt" < "a/".
-    expect(() => encodeTree([{ name: "a", mode: "100644", id }, { name: "a.txt", mode: "100644", id }, { name: "a", mode: "40000", id }])).toThrow();
+    // Not adjacent after sorting: "a" < "a.b" < "a/". git fsck --strict reports duplicateEntries.
+    expect(() => encodeTree([{ name: "a", mode: "100644", id }, { name: "a.b", mode: "100644", id }, { name: "a", mode: "40000", id }])).toThrow();
     expect(() => encodeTree([{ name: "a", mode: "100644", id: "zz" }])).toThrow();
   });
 });

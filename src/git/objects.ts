@@ -39,6 +39,21 @@ export function compareTreeEntries(a: GitTreeEntry, b: GitTreeEntry): number {
   return left.length - right.length;
 }
 
+const TREE_MODES = new Set(["100644", "100755", "40000"]);
+const OBJECT_ID = /^[a-f0-9]{40}$/u;
+
+/**
+ * Refuses names `git fsck --strict` rejects (empty, `.`, `..`, `.git` in any
+ * case, `/`, NUL) and names that are not well-formed Unicode, which
+ * `TextEncoder` would otherwise silently rewrite.
+ */
+function checkEntryName(name: string): void {
+  if (typeof name !== "string" || name.length === 0 || name === "." || name === ".." || name.toLowerCase() === ".git"
+    || name.includes("/") || name.includes("\0") || !name.isWellFormed()) {
+    throw new TypeError("invalid-tree-entry-name");
+  }
+}
+
 /** Encodes a tree with entries in Git's canonical order. Duplicate names are refused. */
 export function encodeTree(entries: readonly GitTreeEntry[]): EncodedGitObject {
   const sorted = [...entries].sort(compareTreeEntries);
@@ -49,10 +64,11 @@ export function encodeTree(entries: readonly GitTreeEntry[]): EncodedGitObject {
   for (const entry of sorted) {
     if (names.has(entry.name)) throw new TypeError("duplicate-tree-entry");
     names.add(entry.name);
-    if (entry.name.length === 0 || entry.name.includes("/") || entry.name.includes("\0")) throw new TypeError("invalid-tree-entry-name");
+    checkEntryName(entry.name);
+    if (!TREE_MODES.has(entry.mode)) throw new TypeError("invalid-tree-entry-mode");
+    if (typeof entry.id !== "string" || !OBJECT_ID.test(entry.id)) throw new TypeError("invalid-object-id");
     const head = encoder.encode(`${entry.mode} ${entry.name}\0`);
     const id = fromHex(entry.id);
-    if (id.length !== 20) throw new TypeError("invalid-object-id");
     parts.push(head, id);
     size += head.length + id.length;
   }

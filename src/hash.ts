@@ -2,6 +2,9 @@
  * Small synchronous, incremental SHA-1 and SHA-256. Web Crypto has no
  * streaming digest, and Git object ids, pack trailers and export
  * verification all need to hash data as it streams with bounded memory.
+ *
+ * SHA-1 here has no collision detection. It is only for naming objects this
+ * package creates itself; never use it to verify objects received from a remote.
  */
 export interface IncrementalHash {
   update(data: Uint8Array): IncrementalHash;
@@ -20,6 +23,11 @@ abstract class BlockHash implements IncrementalHash {
 
   update(data: Uint8Array): this {
     if (this.done) throw new Error("hash-finalized");
+    this.absorb(data);
+    return this;
+  }
+
+  private absorb(data: Uint8Array): void {
     let offset = 0;
     this.total += data.length;
     if (this.blockLength > 0) {
@@ -27,14 +35,13 @@ abstract class BlockHash implements IncrementalHash {
       this.block.set(data.subarray(0, take), this.blockLength);
       this.blockLength += take;
       offset = take;
-      if (this.blockLength < 64) return this;
+      if (this.blockLength < 64) return;
       this.compress(this.block);
       this.blockLength = 0;
     }
     for (; offset + 64 <= data.length; offset += 64) this.compress(data.subarray(offset, offset + 64));
     this.block.set(data.subarray(offset), 0);
     this.blockLength = data.length - offset;
-    return this;
   }
 
   digest(): Uint8Array {
@@ -46,9 +53,7 @@ abstract class BlockHash implements IncrementalHash {
     const view = new DataView(pad.buffer);
     view.setUint32(pad.length - 8, Math.floor(bits / 0x1_0000_0000));
     view.setUint32(pad.length - 4, bits >>> 0);
-    this.done = false;
-    this.update(pad);
-    this.done = true;
+    this.absorb(pad);
     return this.output();
   }
 
