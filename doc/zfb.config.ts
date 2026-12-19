@@ -1,6 +1,7 @@
 import { defineConfig } from "@takazudo/zfb/config";
 import { zudoDoc } from "@takazudo/zudo-doc/config";
 
+const mark = "/img/brand/zudo-artifacts-store-08.svg";
 const install = "```sh\nnpm install @takazudo/zudo-artifacts-store@0.1.0\n```";
 
 export default defineConfig(
@@ -10,8 +11,9 @@ export default defineConfig(
     siteUrl: "https://zudo-artifacts-store.zudolab.dev",
     base: "/",
     githubUrl: "https://github.com/Takazudo/zudo-artifacts-store",
-    logo: false,
-    favicon: "auto",
+    logo: mark,
+    headerBrand: { icon: mark },
+    favicon: { svg: "/favicon.svg" },
     home: {
       wide: true,
       introMarkdown: `Install the package to try a checkpoint in memory. No cloud account is needed.

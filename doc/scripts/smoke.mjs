@@ -8,6 +8,9 @@ const root = ".cloudflare/output/v1/workers/default/assets";
 const home = readFileSync(root + "/index.html", "utf8");
 const paths = ["/", "/ja/", "/docs/guides/delivery/", "/ja/docs/reference/runtime/",
   "/docs/getting-started/quick-start/", "/ja/docs/changelog/", "/search-index.json",
+  "/favicon.svg", "/img/brand/zudo-artifacts-store-08.svg",
+  "/img/brand/zudo-artifacts-store-08-lockup.svg",
+  "/img/brand/zudo-artifacts-store-08-lockup-white.svg",
   ...home.match(/\/assets\/[\w.-]+\.(?:js|css)/g)];
 assert(paths.some(path => path.endsWith(".js")) && paths.some(path => path.endsWith(".css")));
 
