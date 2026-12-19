@@ -409,7 +409,8 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
   and every intent carries it.
 - `createMemoryGitRemote(options)` *(implemented)*: an in-memory smart HTTP
   receive-pack server exposed as a `fetch` that takes a URL or a `Request`
-  (also one from another realm). It verifies the pack trailer, every object id, connectivity from the new head, the expected old value and
+  (also one from another realm). It verifies the pack trailer, every object
+  id, connectivity from the new head, the expected old value and
   fast-forward, and it scripts faults: `capacity-repository`,
   `capacity-account`, `drop-response` (applied, response lost),
   `truncate-response`, `move-head`, `server-error`, `refuse-text`. Tokens
