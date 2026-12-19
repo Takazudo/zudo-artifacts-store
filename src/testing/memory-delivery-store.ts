@@ -156,16 +156,18 @@ export function createMemoryDeliveryStore(): MemoryDeliveryStore {
           if (job.state !== "unknown") break;
           unknown.push(job.intent);
         }
-        if (unknown.length > 0 && result.length < limit) result.push({ repositoryKey: key, expectedHead: repo(key).head, intents: unknown });
+        if (unknown.length > 0) result.push({ repositoryKey: key, expectedHead: repo(key).head, intents: unknown });
       }
-      return result;
+      return result.sort((a, b) => a.intents[0]!.sequence - b.intents[0]!.sequence).slice(0, limit);
     },
 
     async resolveUnknown(unknown, verdict: ReconciliationVerdict) {
       const target = repo(unknown.repositoryKey);
       const ids = unknown.intents.map((intent) => intent.operationId);
       const current = ids.map((id) => jobs.get(id));
-      if (target.lease || target.head !== unknown.expectedHead || current.some((job) => job?.state !== "unknown")) return false;
+      const front = outstanding(unknown.repositoryKey).slice(0, ids.length).map((job) => job.intent.operationId);
+      if (target.lease || target.head !== unknown.expectedHead || current.some((job) => job?.state !== "unknown")
+        || front.join("\n") !== ids.join("\n")) return false;
       if (verdict.verdict === "present") {
         const { receipts } = verdict;
         if (receipts.length !== ids.length || receipts.some((receipt, index) => receipt.operationId !== ids[index] || !receipt.recovered)) return false;

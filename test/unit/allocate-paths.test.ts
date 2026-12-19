@@ -84,6 +84,18 @@ describe("allocatePortablePaths", () => {
     expect(a.get("y")).toEqual(b.get("y"));
   });
 
+  it("is independent of entry order even when previous paths collide", () => {
+    const previous = new Map([
+      ["k1", { logicalPath: "A.md", path: "A.md" }],
+      ["k2", { logicalPath: "a.md", path: "a.md" }],
+    ]);
+    const forward = allocatePortablePaths(group("", [["k1", "A.md"], ["k2", "a.md"]]), previous);
+    const backward = allocatePortablePaths(group("", [["k2", "a.md"], ["k1", "A.md"]]), previous);
+    expect(forward.get("k1")).toEqual(backward.get("k1"));
+    expect(forward.get("k2")).toEqual(backward.get("k2"));
+    expect(forward.get("k1")?.path).toBe("A.md");
+  });
+
   it("rejects duplicate keys and mixed logical parents", () => {
     expect(() => allocatePortablePaths(group("", [["k", "a.md"], ["k", "b.md"]]), new Map())).toThrow();
     expect(() => allocatePortablePaths(group("", [["k", "a/x.md"], ["j", "b/y.md"]]), new Map())).toThrow();
