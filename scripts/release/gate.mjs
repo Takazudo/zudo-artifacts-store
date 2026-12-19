@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  archiveName, available, ciWorkflowFile, classify, evidenceName, provenance, published, registryJSON, releasable,
+  archiveName, available, ciWorkflowFile, classify, evidenceName, isFirstRelease, provenance, published, registryJSON, releasable,
   repo, sha256, target, verifyEvidence, verifyRehearsalRun,
 } from "./lib.mjs";
 import { archiveFiles, archiveManifest } from "./pack.mjs";
@@ -42,8 +42,8 @@ function successfulCI(sha) {
 
 async function registryBefore() {
   const packument = await registryJSON(undefined, { allowMissing: true });
-  available(packument, env.VERSION);
-  return packument ? packument["dist-tags"]?.latest : "no public versions";
+  available(packument, env.VERSION, { firstRelease: isFirstRelease(readFileSync("CHANGELOG.md", "utf8"), env.VERSION) });
+  return packument ? packument["dist-tags"]?.latest : "no public versions (first release)";
 }
 
 function readCandidate(dir) {

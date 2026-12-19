@@ -209,11 +209,20 @@ export function priorVersions(packument) {
   return Object.keys(packument.versions ?? {}).filter(version => !bootstrapPattern.test(version));
 }
 
-export function available(packument, version) {
+// True when CHANGELOG.md records exactly one released version and it is this one.
+export function isFirstRelease(changelogText, version) {
+  const { versions } = parseChangelog(changelogText);
+  return versions.length === 1 && versions[0] === version;
+}
+
+export function available(packument, version, { firstRelease = false } = {}) {
   stable(version);
-  // A package whose placeholder is staged but unpublished has no public document (404). npm's
-  // trusted publisher, not this check, decides whether the first publication is accepted.
-  if (!packument) return;
+  // A package whose placeholder is staged but unpublished has no public document (404). That is
+  // acceptable only for the first release; later, a 404 could hide versions above this one.
+  if (!packument) {
+    assert.ok(firstRelease, "the registry has no document for this package, but this is not its first release");
+    return;
+  }
   assert.equal(packument.name, name);
   assert.ok(!Object.hasOwn(packument.versions ?? {}, version), `${version} already exists on npm`);
   for (const prior of priorVersions(packument)) {

@@ -36,8 +36,8 @@ subsections. With no explicit choice, the release script judges the bump:
 An explicit `patch`, `minor`, `major` or stable `X.Y.Z` overrides the judgment. Only
 stable versions are released, and every release must exceed every public version.
 The registration placeholders (`0.0.0-bootstrap.N` and npm's own `0.0.0-stage`
-reservation, see below) are ignored. A package with no public versions yet (the registry
-answers 404) is releasable; npm's trusted publisher decides whether the publish is accepted.
+reservation, see below) are ignored. A registry 404 for the package is accepted only for its first
+release (CHANGELOG.md records exactly that one version); for any later release it fails closed.
 
 ## Toolchain
 

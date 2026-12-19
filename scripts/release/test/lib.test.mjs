@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import {
-  available, checkInventory, classify, judge, name, nextVersion, parseChangelog, promoteChangelog, provenance, published,
+  available, checkInventory, isFirstRelease, classify, judge, name, nextVersion, parseChangelog, promoteChangelog, provenance, published,
   releasable, repositoryUrl, sha256, sha512Integrity, target, verifyEvidence, verifyRehearsalRun, workflowPath,
 } from "../lib.mjs";
 import { plan } from "../release.mjs";
@@ -112,8 +112,21 @@ test("available ignores only the registration placeholders and requires an incre
   assert.throws(() => available(packument({ "0.1.0": {} }), "0.1.0"), /already exists/);
   assert.throws(() => available(packument({ "0.2.0": {} }), "0.1.5"), /exceed/);
   available(packument({ "0.0.0-stage": {} }), "0.1.0");
-  available(null, "0.1.0");
-  assert.throws(() => available(packument({ "0.0.0-next.1": {} }), "0.1.0"));
+  available(null, "0.1.0", { firstRelease: true });
+  assert.throws(() => available(null, "0.1.0"), /not its first release/);
+  assert.throws(() => available(null, "0.2.0", { firstRelease: false }), /not its first release/);
+  for (const nearMiss of ["0.0.0-next.1", "0.0.0-stage.1", "0.0.0-staged", "0.1.0-stage"]) {
+    assert.throws(() => available(packument({ [nearMiss]: {} }), "0.1.0"), undefined, nearMiss);
+  }
+  available(packument({ "0.0.0-bootstrap": {} }), "0.1.0");
+});
+
+test("isFirstRelease is true only for the single released CHANGELOG version", () => {
+  const one = "## Unreleased\n\n## 0.1.0 (2026-12-19)\n\n### Added\n\n- All.\n";
+  assert.equal(isFirstRelease(one, "0.1.0"), true);
+  assert.equal(isFirstRelease(one, "0.1.1"), false);
+  assert.equal(isFirstRelease("## Unreleased\n\n## 0.2.0 (x)\n\n- b\n\n## 0.1.0 (x)\n\n- a\n", "0.2.0"), false);
+  assert.equal(isFirstRelease("## Unreleased\n\n### Added\n\n- a\n", "0.1.0"), false);
 });
 
 test("classify and published read the registry without proposing a resubmission", () => {

@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  archiveName, available, ciWorkflowFile, classify, evidenceName, isMajor, judge, name, nextVersion, parseChangelog,
+  archiveName, available, ciWorkflowFile, classify, evidenceName, isFirstRelease, isMajor, judge, name, nextVersion, parseChangelog,
   priorVersions, promoteChangelog, provenance, published, registryJSON, releasable, repo, sha256, stable, verifyEvidence,
   verifyRehearsalRun, workflowFile,
 } from "./lib.mjs";
@@ -89,6 +89,8 @@ function orEmpty(read, fallback) {
     throw error;
   }
 }
+const mainFile = (path, sha) => Buffer.from(ghJSON(`repos/${repo}/contents/${path}?ref=${sha}`).content, "base64").toString("utf8");
+const firstReleaseAt = (sha, version) => ({ firstRelease: isFirstRelease(mainFile("CHANGELOG.md", sha), version) });
 const mainManifest = sha => orEmpty(() => JSON.parse(Buffer.from(ghJSON(`repos/${repo}/contents/package.json?ref=${sha}`).content, "base64")), { version: null });
 
 function pages(path, key) {
@@ -271,7 +273,7 @@ async function dryRun({ version, evidence }) {
   releasable(manifest, version);
   const ci = ciRun(sha);
   assert.ok(ci?.conclusion === "success", `main CI for ${sha} has not succeeded`);
-  available(await registryJSON(undefined, { allowMissing: true }), version);
+  available(await registryJSON(undefined, { allowMissing: true }), version, firstReleaseAt(sha, version));
   const runId = await dispatch({ mode: "dry-run", revision: sha, version, rehearsal: "", digest: "" });
   console.log(`dry-run run ${runId}: https://github.com/${repo}/actions/runs/${runId}`);
   const run = await waitFor(runId);
@@ -287,7 +289,7 @@ async function publishRelease({ version, rehearsal, digest, confirm, yes }) {
   verifyRehearsalRun(ghJSON(`repos/${repo}/actions/runs/${rehearsal}`), sha);
   const dir = await downloadEvidence(rehearsal, mkdtempSync(join(tmpdir(), `zas-approved-${version}-`)));
   const record = checkCandidate(dir, { mode: "dry-run", sha, version, run: String(rehearsal), attempt: "1", ci: String(ciRun(sha)?.id), digest });
-  available(await registryJSON(undefined, { allowMissing: true }), version);
+  available(await registryJSON(undefined, { allowMissing: true }), version, firstReleaseAt(sha, version));
   const previous = runsFor(version, "publish");
   assert.ok(!previous.some(run => run.status !== "completed" || publishStepState(run.id) !== "not-started"),
     "an earlier publish attempt for this version is running or reached npm: run verify and reconcile instead");
