@@ -146,9 +146,11 @@ snapshot and transport tasks. Everything is subject to review until 0.1.0.
   *(scaffolded)*. An asset entry is `{ id, path, byteLength, sha256, mediaType,
   meta? }`; `meta` carries application fields such as dimensions or an
   `excluded` flag and is serialized canonically.
-- `SnapshotByteSource`, `AssetByteSource` *(scaffolded)*: injected readers. The
-  application maps an entry to its own object key; the package verifies size
-  and hash on every read.
+- `SnapshotByteSource`, `AssetByteSource` *(scaffolded)*: injected readers,
+  constructed by the application already bound to the authorized scope. They
+  receive the manifest entry, never a raw object key, so deduplicated or
+  shared object storage cannot be reached outside that scope. The package
+  verifies size and hash on every read.
 - `checkPortablePath`, `pathCollisionKey` *(scaffolded)*.
 - `portableSegment(name)` and `allocatePortablePaths(entries, previous)`
   *(planned)*: deterministic escaping for names that are valid in the
@@ -367,7 +369,8 @@ deletions, a multi-commit chain, and paths rejected by the path policy.
 ## Decisions recorded at sign-off
 
 1. **Asset entry core** is `{id, path, byteLength, sha256, mediaType, meta?}`.
-   `sha256` is always SHA-256 of the exact bytes. An application whose stored
+   `sha256` is always bare lowercase hex SHA-256 of the exact bytes; adapters
+   strip any application prefix. An application whose stored
    content hash is something else computes SHA-256 at capture, or on first read
    for historic assets, before the entry enters a manifest.
 2. **Sticky paths**: see `allocatePortablePaths` above.
