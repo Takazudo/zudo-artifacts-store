@@ -6,7 +6,7 @@ import { isRetryableClass } from "./delivery.js";
 import { ArtifactsStoreError, type ArtifactsErrorClass } from "./errors.js";
 import { deliveryCommitInputs, encodeCommit } from "./git/commit.js";
 import { estimatePackBytes } from "./git/pack.js";
-import { DEFAULT_DELIVERY_BUDGET, type DeliveryBudget } from "./limits.js";
+import { ARTIFACTS_PROVIDER_LIMITS, DEFAULT_DELIVERY_BUDGET, type DeliveryBudget } from "./limits.js";
 import type { RemoteObjectReader } from "./repository-binding.js";
 import type { RepositoryIdentity } from "./repository.js";
 import { materializeTree, type MaterializedTree } from "./snapshot-tree.js";
@@ -131,7 +131,14 @@ async function isAncestor(reader: RemoteObjectReader, repository: RepositoryIden
  */
 export async function runDeliverySlice(options: DeliverySliceOptions): Promise<DeliverySliceReport> {
   const { store, transport, snapshots, destinations, now } = options;
-  const budget: DeliveryBudget = { ...DEFAULT_DELIVERY_BUDGET, ...options.budget };
+  const merged: DeliveryBudget = { ...DEFAULT_DELIVERY_BUDGET, ...options.budget };
+  // Overrides may lower the budget, never raise a push past the provider limits.
+  const budget: DeliveryBudget = {
+    ...merged,
+    maxPackBytes: Math.min(merged.maxPackBytes, ARTIFACTS_PROVIDER_LIMITS.maxPushBytes),
+    maxObjectsPerPush: Math.min(merged.maxObjectsPerPush, ARTIFACTS_PROVIDER_LIMITS.maxObjectsPerPush),
+    maxCommitsPerBatch: Math.max(1, Math.floor(merged.maxCommitsPerBatch)),
+  };
   const retryAt = options.retryAt ?? defaultRetryAt;
   const maxAttempts = options.maxAttempts ?? 8;
   const deadline = now() + options.maxMs;
