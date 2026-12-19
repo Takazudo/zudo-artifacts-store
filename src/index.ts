@@ -9,3 +9,5 @@ export * from "./paths.js";
 export * from "./repository.js";
 export * from "./snapshot.js";
 export * from "./transport.js";
+export * from "./hash.js";
+export * from "./git/objects.js";
