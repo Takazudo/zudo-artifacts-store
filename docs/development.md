@@ -9,7 +9,7 @@
 | TypeScript | 5.9.3 | `devDependencies` |
 | Vitest | 4.1.12 | `devDependencies` |
 
-Consumers need Node ≥ 22.12 or a current Workers runtime (`engines.node`).
+Consumers need Node ≥ 26.15 or a current Workers runtime (`engines.node`).
 Dependencies are exact versions and installs use the frozen lockfile:
 
 ```sh

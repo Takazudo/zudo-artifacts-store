@@ -3,7 +3,7 @@
     "target": "ES2024",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": ["ES2024", "WebWorker"],
+    "lib": ["ES2024", "ESNext.Disposable", "WebWorker"],
     "types": ["node"],
     "strict": true,
     "noUncheckedIndexedAccess": true,

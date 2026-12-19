@@ -28,7 +28,7 @@ It never decides what becomes a checkpoint, who may read it, or what is kept.
 
 | Import | Runtime | Contents |
 | --- | --- | --- |
-| `@takazudo/zudo-artifacts-store` | Workers, Node ≥ 22.12, browsers | Contracts, snapshot and commit helpers, smart HTTP transport, delivery, events, export |
+| `@takazudo/zudo-artifacts-store` | Workers, Node ≥ 26.15, browsers | Contracts, snapshot and commit helpers, smart HTTP transport, delivery, events, export |
 | `@takazudo/zudo-artifacts-store/node` | Node only | Native `git` CLI transport |
 | `@takazudo/zudo-artifacts-store/testing` | Workers and Node | In-memory stores and remotes for tests |
 

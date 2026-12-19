@@ -5,6 +5,7 @@ import { createMemoryDeliveryStore } from "../../src/testing/index.js";
 const signature = { name: "Writer", email: "writer@users.noreply.invalid", timestamp: 1_766_102_400 };
 const intent = (sequence: number, repositoryKey = "repo-a"): DeliveryIntent => ({
   operationId: `${repositoryKey}-op-${sequence}`, repositoryKey, destinationGeneration: 0, sequence,
+  ownershipScope: "scope-1", aggregateId: repositoryKey, sourceRevision: `rev-${sequence}`, snapshotRef: `snap-${sequence}`,
   snapshotDigest: "0".repeat(64), author: signature, committer: signature, message: `Checkpoint ${sequence}`, trailers: [],
 });
 const sha = (n: number) => n.toString(16).padStart(40, "0");
@@ -17,6 +18,12 @@ describe("nextDeliveryState", () => {
     expect(nextDeliveryState("unknown", { type: "reconciled-absent" })).toBe("retry-wait");
     expect(nextDeliveryState("unknown", { type: "reconciled-present" })).toBe("delivered");
     expect(nextDeliveryState("unknown", { type: "reconciled-diverged" })).toBe("conflict");
+  });
+
+  it("only leaves retry-wait through retry-due or an operator retry", () => {
+    expect(nextDeliveryState("retry-wait", { type: "claim" })).toBeNull();
+    expect(nextDeliveryState("retry-wait", { type: "retry-due" })).toBe("queued");
+    expect(nextDeliveryState("retry-wait", { type: "operator-retry" })).toBe("queued");
   });
 
   it("requeues a lease that never sent anything", () => {
@@ -74,17 +81,63 @@ describe("memory delivery store", () => {
     expect(store.job("repo-a-op-2")?.state).toBe("delivered");
   });
 
-  it("turns an expired dispatched lease into unknown and blocks later intents until reconciled", async () => {
+  it("reconciles an expired dispatched lease as absent, then resends after the retry time", async () => {
     const store = createMemoryDeliveryStore();
     store.enqueue(intent(1));
     const lease = (await store.claim("repo-a", 0, 1000, 1))!;
     await store.markDispatched(lease);
     store.enqueue(intent(2));
     expect(await store.claim("repo-a", 2000, 1000, 10)).toBeNull();
-    expect(store.job("repo-a-op-1")?.state).toBe("unknown");
-    store.reconcile("repo-a", "absent");
-    const retry = await store.claim("repo-a", 3000, 1000, 10);
+    expect(await store.due(2000, 10)).toEqual([]);
+    const [unknown] = await store.needsReconciliation(2000, 10);
+    expect(unknown?.intents.map((i) => i.sequence)).toEqual([1]);
+    expect(await store.resolveUnknown(unknown!, { verdict: "absent", observedHead: sha(9), retryAt: 2500 })).toBe(false);
+    expect(await store.resolveUnknown(unknown!, { verdict: "absent", observedHead: null, retryAt: 2500 })).toBe(true);
+    expect(await store.claim("repo-a", 2400, 1000, 10)).toBeNull();
+    const retry = await store.claim("repo-a", 2500, 1000, 10);
     expect(retry?.intents.map((i) => i.sequence)).toEqual([1, 2]);
+  });
+
+  it("records recovered receipts and advances the head when reconciliation finds the commit", async () => {
+    const store = createMemoryDeliveryStore();
+    store.enqueue(intent(1));
+    const lease = (await store.claim("repo-a", 0, 1000, 1))!;
+    await store.markDispatched(lease);
+    await store.markUnknown(lease);
+    const [unknown] = await store.needsReconciliation(0, 10);
+    const receipt = { operationId: "repo-a-op-1", repositoryKey: "repo-a", destinationGeneration: 0, commit: sha(1), tree: sha(50), parent: null, recovered: true };
+    expect(await store.resolveUnknown(unknown!, { verdict: "present", observedHead: sha(1), receipts: [{ ...receipt, recovered: false }] })).toBe(false);
+    expect(await store.resolveUnknown(unknown!, { verdict: "present", observedHead: sha(1), receipts: [receipt] })).toBe(true);
+    expect(store.head("repo-a")).toBe(sha(1));
+    expect(store.job("repo-a-op-1")?.receipt?.recovered).toBe(true);
+    store.enqueue(intent(2));
+    expect((await store.claim("repo-a", 10, 1000, 10))?.expectedHead).toBe(sha(1));
+  });
+
+  it("turns a diverged head into a conflict that only an operator retry releases", async () => {
+    const store = createMemoryDeliveryStore();
+    store.enqueue(intent(1)); store.enqueue(intent(2));
+    const lease = (await store.claim("repo-a", 0, 1000, 1))!;
+    await store.markDispatched(lease);
+    await store.markUnknown(lease);
+    const [unknown] = await store.needsReconciliation(0, 10);
+    expect(await store.resolveUnknown(unknown!, { verdict: "diverged", observedHead: sha(7) })).toBe(true);
+    expect(store.job("repo-a-op-1")?.state).toBe("conflict");
+    expect(await store.claim("repo-a", 10, 1000, 10)).toBeNull();
+    expect(await store.operatorRetry("repo-a")).toBe(1);
+    expect((await store.claim("repo-a", 20, 1000, 10))?.intents.map((i) => i.sequence)).toEqual([1, 2]);
+  });
+
+  it("requires a retry time for retryable failures and none for terminal ones", async () => {
+    const store = createMemoryDeliveryStore();
+    store.enqueue(intent(1));
+    const lease = (await store.claim("repo-a", 0, 1000, 1))!;
+    await expect(store.fail(lease, "transient", null)).rejects.toThrow();
+    await expect(store.fail(lease, "repository-capacity", 5)).rejects.toThrow();
+    expect(await store.fail(lease, "transient", 100)).toBe(true);
+    expect(await store.due(99, 10)).toEqual([]);
+    expect(await store.due(100, 10)).toEqual(["repo-a"]);
+    expect(await store.operatorRetry("repo-a")).toBe(1);
   });
 
   it("never discards a queued intent when delivery fails", async () => {
