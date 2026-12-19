@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isGitDirectoryAlias } from "../../src/git/objects.js";
 import { allocatePortablePaths, checkPortablePath, pathCollisionKey, portableSegment } from "../../src/paths.js";
 
 describe("portableSegment", () => {
@@ -35,6 +36,15 @@ describe("portableSegment", () => {
     expect(() => portableSegment("")).toThrow();
     expect(() => portableSegment("e\u0301")).toThrow();
   });
+
+  it.each([".git", ".GIT", ".g\u200cit", "\ufeff.git", ".gi\u200dt", ".git ", ".git.", ".GIT..", "git~1", "GIT~1", "git~1.", ".git:x", ".git::$INDEX_ALLOCATION"])(
+    "never returns a .git alias for %j",
+    (name) => {
+      const segment = portableSegment(name);
+      expect(isGitDirectoryAlias(segment)).toBe(false);
+      expect(checkPortablePath(segment).ok).toBe(true);
+    },
+  );
 });
 
 describe("allocatePortablePaths", () => {

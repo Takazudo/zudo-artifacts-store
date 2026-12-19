@@ -1,3 +1,4 @@
+import { isGitDirectoryAlias } from "./git/objects.js";
 import { DEFAULT_DELIVERY_BUDGET } from "./limits.js";
 
 export type PathProblem =
@@ -39,7 +40,7 @@ export function checkPortablePath(path: unknown, budget = DEFAULT_DELIVERY_BUDGE
   for (const segment of path.split("/")) {
     if (segment.length === 0) return { ok: false, problem: "empty-segment" };
     if (segment === "." || segment === "..") return { ok: false, problem: "dot-segment" };
-    if (GIT_RESERVED.has(segment.toLowerCase()) || /^git~\d+$/iu.test(segment)) {
+    if (GIT_RESERVED.has(segment.toLowerCase()) || /^git~\d+$/iu.test(segment) || isGitDirectoryAlias(segment)) {
       return { ok: false, problem: "reserved-git-name" };
     }
     if (CONTROL.test(segment)) return { ok: false, problem: "control-character" };
@@ -127,7 +128,7 @@ export function portableSegment(name: string, budget = DEFAULT_DELIVERY_BUDGET):
   if (name.length === 0 || !name.isWellFormed() || name.normalize("NFC") !== name) throw new TypeError("invalid-segment-name");
   if (name === "." || name === "..") return percent(name);
   let [base, extension] = splitExtension(name);
-  if (/^\.git(?:modules|attributes|ignore)?$/iu.test(name) || /^git~\d+$/iu.test(base)) {
+  if (isGitDirectoryAlias(name) || /^\.git(?:modules|attributes|ignore)?$/iu.test(name) || /^git~\d+$/iu.test(base)) {
     base = `${base}_`;
   }
   base = Array.from(base, (char) => /[%<>:"|?*\\/\u0000-\u001f\u007f]/u.test(char) ? percent(char) : char).join("");
@@ -137,7 +138,9 @@ export function portableSegment(name: string, budget = DEFAULT_DELIVERY_BUDGET):
   if (DEVICE_BASE.test(first)) base = `${first}_${base.slice(first.length)}`;
   const room = budget.maxSegmentBytes - encoder.encode(extension).byteLength;
   if (encoder.encode(base).byteLength > room) base = `${fitBytes(base, room - 9)}~${keyTag(name)}`;
-  return base + extension;
+  const segment = base + extension;
+  if (isGitDirectoryAlias(segment)) throw new TypeError("unportable-segment");
+  return segment;
 }
 
 /**

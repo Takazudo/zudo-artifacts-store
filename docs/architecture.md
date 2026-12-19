@@ -196,7 +196,9 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
 - Trailers are application-controlled. Actor attribution, including agent or
   token attribution, is expressed as trailers chosen by the application.
   `Zas-Operation` and `Zas-Snapshot` are reserved for the package.
-- `encodeCommit`, `hashObject` *(planned)*.
+- Commit and object encoding (`src/git/`) and the incremental SHA-1/SHA-256
+  (`src/hash.ts`) are **internal modules, not public exports**, in 0.1.0. They
+  are shared by tree materialization and the transports inside the package.
 
 ### Repositories — `src/repository.ts`
 
