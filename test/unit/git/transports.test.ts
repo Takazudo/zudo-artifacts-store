@@ -5,8 +5,10 @@ import type { CommitInputs } from "../../../src/commit.js";
 import { encodeCommit } from "../../../src/git/commit.js";
 import { encodeBlob, encodeTree, type GitTreeEntry } from "../../../src/git/objects.js";
 import type { RepositoryIdentity } from "../../../src/repository.js";
+import { createNativeGitTransport } from "../../../src/node/index.js";
 import { createSmartHttpTransport } from "../../../src/smart-http.js";
-import type { EncodedGitObject } from "../../../src/transport.js";
+import type { EncodedGitObject, GitTransport } from "../../../src/transport.js";
+import { writeFileSync, chmodSync } from "node:fs";
 import { createGitSandbox, startHttpBackend, type GitSandbox, type HttpBackend } from "../../support/git.js";
 
 const encoder = new TextEncoder();
@@ -47,7 +49,12 @@ function commitInputs(tree: string, parent: string | null, message: string): Com
   };
 }
 
-describe("smart HTTP transport against git http-backend", () => {
+const transports: Array<[string, () => GitTransport]> = [
+  ["smart-http", () => createSmartHttpTransport()],
+  ["native-git", () => createNativeGitTransport()],
+];
+
+describe.each(transports)("%s transport against git http-backend", (kind, make) => {
   let sandbox: GitSandbox;
   let backend: HttpBackend;
   const repository = (name: string): RepositoryIdentity => ({ namespace: "test", name, generation: 0, remote: backend.url(name), branch: "main" });
@@ -62,7 +69,7 @@ describe("smart HTTP transport against git http-backend", () => {
   });
 
   it("matches git commit-tree byte for byte", () => {
-    const work = join(sandbox.root, "commit-tree");
+    const work = join(sandbox.root, `commit-tree-${kind}`);
     sandbox.git(["init", "--quiet", "--bare", work]);
     const built = buildTree({ "日本語/ノート.md": { text: "こんにちは\n" }, "a b/c.txt": { text: "x" }, "run.sh": { text: "#!/bin/sh\n", mode: "100755" } });
     for (const object of built.objects) {
@@ -86,45 +93,63 @@ describe("smart HTTP transport against git http-backend", () => {
   });
 
   it("pushes a chain of commits, then real git clones and fscks it", async () => {
-    backend.createRepository("chain");
-    const transport = createSmartHttpTransport();
+    backend.createRepository(`${kind}-chain`);
+    const transport = make();
     const first = buildTree({ "README.md": { text: "# 日本語\n" }, "docs/ページ.md": { text: "一\n" } });
     const c1 = encodeCommit(commitInputs(first.tree, null, "One"));
     const second = buildTree({ "README.md": { text: "# 日本語\n" }, "docs/ページ.md": { text: "二\n" }, "docs/新しい/深い.md": { text: "三" } });
     const c2 = encodeCommit(commitInputs(second.tree, c1.id, "Two"));
     const objects = [...first.objects, c1, ...second.objects.filter((o) => !first.objects.some((p) => p.id === o.id)), c2];
 
-    expect(await transport.readRemoteHead(repository("chain"), credential)).toEqual({ head: null, expectedShape: true });
-    const outcome = await transport.push({ repository: repository("chain"), credential, expectedHead: null, intendedHead: c2.id, objects });
+    expect(await transport.readRemoteHead(repository(`${kind}-chain`), credential)).toEqual({ head: null, expectedShape: true });
+    const outcome = await transport.push({ repository: repository(`${kind}-chain`), credential, expectedHead: null, intendedHead: c2.id, objects });
     expect(outcome).toEqual({ kind: "accepted", head: c2.id });
-    expect((await transport.readRemoteHead(repository("chain"), credential)).head).toBe(c2.id);
+    expect((await transport.readRemoteHead(repository(`${kind}-chain`), credential)).head).toBe(c2.id);
 
-    const clone = join(sandbox.root, "clone-chain");
-    await sandbox.gitAsync(["-c", `http.extraHeader=Authorization: Bearer ${credential.token}`, "clone", "--quiet", backend.url("chain"), clone]);
+    const clone = join(sandbox.root, `clone-${kind}`);
+    await sandbox.gitAsync(["-c", `http.extraHeader=Authorization: Bearer ${credential.token}`, "clone", "--quiet", backend.url(`${kind}-chain`), clone]);
     sandbox.git(["fsck", "--strict", "--no-dangling"], { cwd: clone });
     expect(sandbox.git(["rev-list", "HEAD"], { cwd: clone }).split("\n")).toEqual([c2.id, c1.id]);
     expect(readFileSync(join(clone, "docs/新しい/深い.md"), "utf8")).toBe("三");
   });
 
+  it("pushes onto an existing head with only the missing objects", async () => {
+    backend.createRepository(`${kind}-incremental`);
+    const transport = make();
+    const first = buildTree({ "keep/大きい.md": { text: "unchanged\n".repeat(1000) }, "edit.md": { text: "1" } });
+    const c1 = encodeCommit(commitInputs(first.tree, null, "One"));
+    await transport.push({ repository: repository(`${kind}-incremental`), credential, expectedHead: null, intendedHead: c1.id, objects: [...first.objects, c1] });
+    const second = buildTree({ "keep/大きい.md": { text: "unchanged\n".repeat(1000) }, "edit.md": { text: "2" }, "run.sh": { text: "#!/bin/sh\n", mode: "100755" } });
+    const c2 = encodeCommit(commitInputs(second.tree, c1.id, "Two"));
+    const missing = second.objects.filter((o) => !first.objects.some((p) => p.id === o.id));
+    expect(missing.length).toBeLessThan(second.objects.length);
+    expect(await transport.push({ repository: repository(`${kind}-incremental`), credential, expectedHead: c1.id, intendedHead: c2.id, objects: [...missing, c2] }))
+      .toEqual({ kind: "accepted", head: c2.id });
+    const clone = join(sandbox.root, `clone-incremental-${kind}`);
+    await sandbox.gitAsync(["-c", `http.extraHeader=Authorization: Bearer ${credential.token}`, "clone", "--quiet", backend.url(`${kind}-incremental`), clone]);
+    sandbox.git(["fsck", "--strict", "--no-dangling"], { cwd: clone });
+    expect(sandbox.git(["ls-files", "-s", "run.sh"], { cwd: clone })).toMatch(/^100755 /);
+  });
+
   it("rejects a stale expected head without sending a pack", async () => {
-    backend.createRepository("stale");
-    const transport = createSmartHttpTransport();
+    backend.createRepository(`${kind}-stale`);
+    const transport = make();
     const built = buildTree({ "a.md": { text: "a" } });
     const c1 = encodeCommit(commitInputs(built.tree, null, "One"));
-    await transport.push({ repository: repository("stale"), credential, expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] });
+    await transport.push({ repository: repository(`${kind}-stale`), credential, expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] });
     const other = encodeCommit(commitInputs(built.tree, null, "Elsewhere"));
     backend.requests.length = 0;
-    const outcome = await transport.push({ repository: repository("stale"), credential, expectedHead: null, intendedHead: other.id, objects: [...built.objects, other] });
+    const outcome = await transport.push({ repository: repository(`${kind}-stale`), credential, expectedHead: null, intendedHead: other.id, objects: [...built.objects, other] });
     expect(outcome).toEqual({ kind: "rejected-stale", remoteHead: c1.id });
     expect(backend.requests.filter((r) => r.method === "POST")).toHaveLength(0);
   });
 
   it("refuses an expired or rejected credential before sending", async () => {
-    backend.createRepository("auth");
-    const transport = createSmartHttpTransport();
+    backend.createRepository(`${kind}-auth`);
+    const transport = make();
     const built = buildTree({ "a.md": { text: "a" } });
     const c1 = encodeCommit(commitInputs(built.tree, null, "One"));
-    const request = { repository: repository("auth"), expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] };
+    const request = { repository: repository(`${kind}-auth`), expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] };
     expect(await transport.push({ ...request, credential: { token: "test-token", expiresAt: "2000-01-01T00:00:00Z" } }))
       .toEqual({ kind: "refused", refusal: "credential", gitEffect: "none" });
     expect(await transport.push({ ...request, credential: { token: "wrong", expiresAt: "2999-01-01T00:00:00Z" } }))
@@ -132,28 +157,42 @@ describe("smart HTTP transport against git http-backend", () => {
   });
 
   it("reports a lost response after the push landed as uncertain", async () => {
-    backend.createRepository("lost");
-    const transport = createSmartHttpTransport();
+    backend.createRepository(`${kind}-lost`);
+    const transport = make();
     const built = buildTree({ "a.md": { text: "a" } });
     const c1 = encodeCommit(commitInputs(built.tree, null, "One"));
     backend.intercept = (request) => (request.method === "POST" ? "drop-response" : null);
     try {
-      const outcome = await transport.push({ repository: repository("lost"), credential, expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] });
-      expect(outcome.kind).toBe("uncertain");
+      const outcome = await transport.push({ repository: repository(`${kind}-lost`), credential, expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] });
+      // The Worker transport reports what it saw; the native one re-reads the remote and can prove the landing.
+      expect(kind === "smart-http" ? ["uncertain"] : ["uncertain", "accepted"]).toContain(outcome.kind);
     } finally {
       backend.intercept = undefined;
     }
-    expect((await transport.readRemoteHead(repository("lost"), credential)).head).toBe(c1.id);
+    expect((await transport.readRemoteHead(repository(`${kind}-lost`), credential)).head).toBe(c1.id);
   });
 
-  it("classifies a capacity refusal only with an unchanged head", async () => {
-    backend.createRepository("full");
-    const transport = createSmartHttpTransport();
+  it("classifies capacity text from the remote only with an unchanged head", async () => {
+    const dir = backend.createRepository(`${kind}-hook`);
+    const hook = join(dir, "hooks", "pre-receive");
+    writeFileSync(hook, "#!/bin/sh\necho 'error: repository storage limit exceeded' >&2\nexit 1\n");
+    chmodSync(hook, 0o755);
+    const transport = make();
+    const built = buildTree({ "a.md": { text: "a" } });
+    const c1 = encodeCommit(commitInputs(built.tree, null, "One"));
+    expect(await transport.push({ repository: repository(`${kind}-hook`), credential, expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] }))
+      .toEqual({ kind: "refused", refusal: "repository-capacity", gitEffect: "none" });
+    expect((await transport.readRemoteHead(repository(`${kind}-hook`), credential)).head).toBeNull();
+  });
+
+  it.runIf(kind === "smart-http")("classifies an HTTP capacity refusal only with an unchanged head", async () => {
+    backend.createRepository(`${kind}-full`);
+    const transport = make();
     const built = buildTree({ "a.md": { text: "a" } });
     const c1 = encodeCommit(commitInputs(built.tree, null, "One"));
     backend.intercept = (request) => (request.method === "POST" ? { status: 413, body: "repository storage limit exceeded" } : null);
     try {
-      expect(await transport.push({ repository: repository("full"), credential, expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] }))
+      expect(await transport.push({ repository: repository(`${kind}-full`), credential, expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] }))
         .toEqual({ kind: "refused", refusal: "repository-capacity", gitEffect: "none" });
     } finally {
       backend.intercept = undefined;
@@ -161,12 +200,12 @@ describe("smart HTTP transport against git http-backend", () => {
   });
 
   it("rejects a commit whose parent the remote does not have and leaves the head", async () => {
-    backend.createRepository("fsck");
-    const transport = createSmartHttpTransport();
+    backend.createRepository(`${kind}-fsck`);
+    const transport = make();
     const built = buildTree({ "a.md": { text: "a" } });
     const orphanParent = "1".repeat(40);
     const c1 = encodeCommit(commitInputs(built.tree, orphanParent, "Bad"));
-    const outcome = await transport.push({ repository: repository("fsck"), credential, expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] });
+    const outcome = await transport.push({ repository: repository(`${kind}-fsck`), credential, expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] });
     expect(outcome).toEqual({ kind: "refused", refusal: "other", gitEffect: "none" });
   });
 });
