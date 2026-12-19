@@ -10,6 +10,22 @@ minor release may contain breaking changes; they are always listed under
 
 ### Added
 
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+### Breaking
+
+## 0.1.0 (2026-12-19)
+
+### Added
+
 - Package scaffold with three entries: the Worker-safe default entry, `./node`
   and `./testing`.
 - Contract types for snapshot and asset manifests, deterministic commit inputs,
@@ -20,10 +36,13 @@ minor release may contain breaking changes; they are always listed under
   digests, and the optional generation-based repository name helper.
 - The delivery state machine (`nextDeliveryState`), its user-visible status
   projection (`deliveryStatus`), the complete `DeliveryStore` port including
-  reconciliation (`needsReconciliation`, `resolveUnknown`) and `operatorRetry`,
-  and the `SnapshotLoader` and `DestinationResolver` ports.
+  reconciliation (`needsReconciliation`, `resolveUnknown`), `operatorRetry`
+  and a required `release` that does not consume an attempt, a required
+  `DeliveryLease.attempt`, the `retry-exhausted` `ArtifactsErrorClass`, the
+  `released` `DeliveryEvent`, and the `SnapshotLoader` and
+  `DestinationResolver` ports.
 - An in-memory `DeliveryStore` reference implementation in `./testing`.
-- The frozen 0.1.0 contract in `docs/architecture.md`.
+- The API contract in `docs/architecture.md`.
 - `materializeTree`, `normalizeAssetManifest`, `encodeAssetManifest` and
   `referencedAssetIds`: deterministic Git trees from a captured snapshot, with
   path, collision, size, SHA-256 and budget checks before or during reads.
@@ -45,10 +64,12 @@ minor release may contain breaking changes; they are always listed under
 - `classifyRefusal` and `DEFAULT_REFUSAL_PATTERNS`, `normalizePushedEvent`,
   `ensureRepository`, `issueToken`, `repositoryPresence`,
   `requestRepositoryDeletion`, `RemoteObjectReader` and
-  `createBindingObjectReader`.
-- `./testing`: `createMemoryGitRemote`, `createMemoryArtifactsBinding`,
-  `faultInjectingTransport`, `faultInjectingStore` and
-  `deliveryStoreConformance`.
+  `createBindingObjectReader`. The binding types use `treeHash`, and
+  `listRefs().head` is `{ target, hash } | null`.
+- `./testing`: `createMemoryGitRemote` (whose `fetch` accepts a `Request`
+  from another realm, such as a Workers runtime simulator),
+  `createMemoryArtifactsBinding`, `faultInjectingTransport`,
+  `faultInjectingStore` and `deliveryStoreConformance`.
 - Commit-chain conformance fixtures checked against real Git.
 - `snapshotManifestDigest(manifest)`: the intent's `snapshotDigest` from a
   `SnapshotManifestV1` without a cast to `JsonValue`.
@@ -57,26 +78,3 @@ minor release may contain breaking changes; they are always listed under
   harness's `enqueue` creates the repository rows.
 - A conformance case that an expired unsent lease consumes an attempt and
   `release` does not.
-
-### Changed
-
-### Deprecated
-
-### Removed
-
-### Fixed
-
-- `createMemoryGitRemote().fetch` accepts a `Request` object, including one
-  built by another realm such as a Workers runtime simulator.
-- The architecture contract states that `release` does not consume an attempt,
-  matching the reference store.
-
-### Security
-
-### Breaking
-
-- Changes to the frozen 0.1.0 surface, agreed before release (see
-  "Changes after sign-off" in `docs/architecture.md`): `DeliveryStore.release`
-  and `DeliveryLease.attempt` are required; `ArtifactsErrorClass` gains
-  `retry-exhausted`; `DeliveryEvent` gains `released`; the binding types use
-  `treeHash` and `listRefs().head` as `{ target, hash } | null`.

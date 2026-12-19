@@ -54,6 +54,8 @@ export function nextVersion(base, choice) {
 }
 
 const SUBSECTIONS = ["Breaking", "Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"];
+const SKELETON = ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security", "Breaking"];
+const BULLET = /^\s*[-*] \S/;
 
 export function parseChangelog(text) {
   const sections = text.split(/^## /m);
@@ -64,7 +66,7 @@ export function parseChangelog(text) {
   for (const part of body.split(/^### /m).slice(1)) {
     const kind = part.split("\n")[0].trim();
     assert.ok(SUBSECTIONS.includes(kind), `unknown Unreleased subsection: ${kind}`);
-    const items = part.split("\n").slice(1).filter(line => /^\s*[-*] \S/.test(line));
+    const items = part.split("\n").slice(1).filter(line => BULLET.test(line));
     if (items.length) kinds.set(kind, items.length);
   }
   const versions = sections.slice(2).map(section => section.split(/\s/)[0]);
@@ -92,9 +94,14 @@ export function promoteChangelog(text, base, version, date) {
   assert.ok(!parsed.versions.includes(version), `CHANGELOG.md already has ${version}`);
   if (parsed.versions.length) assert.equal(parsed.versions[0], base, "latest CHANGELOG version is not the package version");
   const sections = text.split(/^## /m);
-  const body = sections[1].slice("Unreleased".length).trim();
-  sections[1] = `Unreleased\n\n## ${version} (${date})\n\n${body}\n\n`;
-  return sections.join("## ");
+  // Subsections without bullets (the same test parseChangelog uses) stay out of the released
+  // notes; Unreleased gets a fresh empty skeleton for the next contributor.
+  const body = sections[1].slice("Unreleased".length).trim().split(/^(?=### )/m)
+    .filter(part => !part.startsWith("### ") || part.split("\n").slice(1).some(line => BULLET.test(line)))
+    .map(part => part.trim()).join("\n\n");
+  const skeleton = SKELETON.map(kind => `### ${kind}\n\n`).join("");
+  sections[1] = `Unreleased\n\n${skeleton}## ${version} (${date})\n\n${body}\n\n`;
+  return sections.join("## ").trimEnd() + "\n";
 }
 
 export function releasable(pkg, version) {
