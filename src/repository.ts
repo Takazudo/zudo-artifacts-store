@@ -5,7 +5,9 @@
  * method that writes commits or refs. Writes go through Git receive-pack.
  */
 export interface ArtifactsTokenResult {
+  id?: string;
   plaintext: string;
+  scope?: "read" | "write";
   expiresAt: string;
 }
 
@@ -23,16 +25,37 @@ export interface ArtifactsTreeEntry {
   hash: string;
 }
 
+/**
+ * Commit metadata as the binding returns it. The field is `treeHash`, not
+ * `tree` (checked against the local simulator, wrangler 4.176, 2026-12-19;
+ * the binding reference page names the type without listing its fields).
+ */
+export interface ArtifactsCommitMetadata {
+  hash: string;
+  treeHash: string;
+  parents: string[];
+  message: string;
+  author?: { name: string; email: string };
+  committer?: { name: string; email: string };
+  authoredAt?: number;
+  committedAt?: number;
+}
+
+export interface ArtifactsListRefsResult {
+  /** The symbolic HEAD target and its id, or null for an unborn repository. */
+  head?: { target: string; hash: string } | null;
+  refs: Array<{ name: string; shortName?: string; kind?: string; hash: string; peeledHash?: string }>;
+  cursor?: string | null;
+}
+
 export interface ArtifactsRepoHandle extends Disposable {
   info(): Promise<ArtifactsRepoInfo>;
   createToken(scope?: "read" | "write", ttlSeconds?: number): Promise<ArtifactsTokenResult>;
   revokeToken(tokenOrId: string): Promise<boolean>;
-  listRefs(options?: { prefix?: string; limit?: number; cursor?: string }): Promise<{
-    head?: string | null;
-    refs: Array<{ name: string; hash: string; peeledHash?: string }>;
-    cursor?: string | null;
-  }>;
-  readCommit(hash: string): Promise<{ hash: string; tree: string; parents: string[]; message: string } | null>;
+  listRefs(options?: { prefix?: string; limit?: number; cursor?: string }): Promise<ArtifactsListRefsResult>;
+  /** Null for a missing object or a non-commit. */
+  readCommit(hash: string): Promise<ArtifactsCommitMetadata | null>;
+  /** Accepts a tree or commit id (a commit resolves to its root tree). */
   readTree(hash: string): Promise<ArtifactsTreeEntry[] | null>;
 }
 
@@ -43,6 +66,7 @@ export interface ArtifactsBinding {
     defaultBranch: string;
     token?: string;
   }>;
+  /** Throws (code `NOT_FOUND`) when the repository does not exist or is not ready. */
   get(name: string): Promise<ArtifactsRepoHandle>;
   delete(name: string): Promise<boolean>;
 }

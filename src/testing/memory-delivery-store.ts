@@ -12,6 +12,8 @@ export interface MemoryDeliveryJob {
   retryAt: number | null;
   receipt: DeliveryReceipt | null;
   errorClass: ArtifactsErrorClass | null;
+  /** Claims since enqueue or the last operator retry. */
+  attempts: number;
 }
 
 interface Repo {
@@ -67,7 +69,7 @@ export function createMemoryDeliveryStore(): MemoryDeliveryStore {
   return {
     enqueue(intent) {
       if (jobs.has(intent.operationId)) return;
-      jobs.set(intent.operationId, { intent, state: "queued", retryAt: null, receipt: null, errorClass: null });
+      jobs.set(intent.operationId, { intent, state: "queued", retryAt: null, receipt: null, errorClass: null, attempts: 0 });
     },
     job: (id) => jobs.get(id),
     head: (key) => repos.get(key)?.head ?? null,
@@ -85,9 +87,27 @@ export function createMemoryDeliveryStore(): MemoryDeliveryStore {
       }
       if (prefix.length === 0) return null;
       const token = `lease-${++tokens}`;
-      for (const job of prefix) move(job, { type: "claim" });
+      for (const job of prefix) { move(job, { type: "claim" }); job.attempts += 1; }
       target.lease = { token, expiresAt: now + leaseMs, operationIds: prefix.map((job) => job.intent.operationId) };
-      return { repositoryKey: key, token, expiresAt: now + leaseMs, expectedHead: target.head, intents: prefix.map((job) => job.intent) };
+      return {
+        repositoryKey: key, token, expiresAt: now + leaseMs, expectedHead: target.head,
+        intents: prefix.map((job) => job.intent), attempt: prefix[0]!.attempts,
+      };
+    },
+
+    async release(lease, keep) {
+      const current = leased(lease);
+      if (!current || !Number.isSafeInteger(keep) || keep < 0 || keep > current.operationIds.length) return false;
+      if (current.operationIds.some((id) => jobs.get(id)!.state !== "leased")) return false;
+      for (const id of current.operationIds.slice(keep)) {
+        const job = jobs.get(id)!;
+        move(job, { type: "released" });
+        // An intent that was never attempted does not keep the claim on its count.
+        job.attempts = Math.max(0, job.attempts - 1);
+      }
+      current.operationIds = current.operationIds.slice(0, keep);
+      if (keep === 0) release(lease.repositoryKey);
+      return true;
     },
 
     async markDispatched(lease) {
@@ -190,6 +210,7 @@ export function createMemoryDeliveryStore(): MemoryDeliveryStore {
         move(job, { type: "operator-retry" });
         job.retryAt = null;
         job.errorClass = null;
+        job.attempts = 0;
         count += 1;
       }
       return count;
