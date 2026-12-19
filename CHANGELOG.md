@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to `@takazudo/zudo-artifacts-store` are recorded here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+the package follows [Semantic Versioning](https://semver.org/). Until 1.0.0, a
+minor release may contain breaking changes; they are always listed under
+**Breaking**.
+
+## Unreleased
+
+### Added
+
+- Package scaffold with three entries: the Worker-safe default entry, `./node`
+  and `./testing`.
+- Contract types for snapshot and asset manifests, deterministic commit inputs,
+  the Git transport seam, delivery intents, receipts and leases, the
+  `cf.artifacts.repo.pushed` event, and export problems.
+- Portable path validation and collision keys, canonical JSON with SHA-256
+  digests, and the optional generation-based repository name helper.
+- The delivery state machine (`nextDeliveryState`) and its user-visible status
+  projection (`deliveryStatus`).
+- An in-memory `DeliveryStore` reference implementation in `./testing`.
+
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+### Breaking
