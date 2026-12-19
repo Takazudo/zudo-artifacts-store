@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "lib": ["ES2024", "ESNext.Disposable", "WebWorker"],
+    "noEmit": true
+  },
+  "include": ["src"],
+  "exclude": ["src/node"]
+}
