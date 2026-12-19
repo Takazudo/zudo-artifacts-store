@@ -35,11 +35,27 @@ rename them or add lifecycle scripts.
 1. **Unit** (`test/unit`): pure functions, the state machine and the in-memory
    store. No network.
 2. **Boundary** (`test/boundary`): the built package as a consumer sees it.
-3. **Git conformance** (planned with the transport work): pushes to a local
-   `git http-backend` and checks the result with real `git clone` and
-   `git fsck --strict`; needs Git ≥ 2.32 and no credentials.
-4. **Artifacts simulator** (planned): a Worker fixture under the Workers Vitest
-   integration with the local Artifacts simulator. Never uses `remote = true`.
+3. **Git conformance** (`test/unit/git/`, `test/unit/conformance-*.test.ts`):
+   both transports push to the real `git http-backend` on a loopback port
+   (`test/support/git.ts`), then real `git clone` and `git fsck --strict`
+   check the result. Covers chains, incremental pushes, Unicode paths,
+   executable bits, stale heads, rejected and expired credentials, lost
+   responses, capacity text from a `pre-receive` hook, about 30,000 objects and
+   a pack of about 54 MiB. Needs Git ≥ 2.32 and no credentials. Commands that
+   talk to the in-process HTTP server must use `gitAsync`, because a
+   synchronous child process blocks the event loop that serves it.
+4. **Consumers on the built output** (`test/boundary/`):
+   - `worker-fixture.test.ts` runs `test/fixtures/worker/worker.mjs` in
+     `wrangler dev` with the **local Artifacts simulator** (no `remote`, no
+     account, loopback only), delivers through the Worker transport, loses a
+     response and reconciles it, then clones and fscks with real Git.
+   - `node-fixture.test.ts` runs `test/fixtures/node/consumer.mjs` in plain
+     Node and checks that the native and Worker transports produce identical
+     commit ids.
+
+   `wrangler` is a dev dependency for this tier only. Its `esbuild` and
+   `workerd` install scripts are denied in `pnpm-workspace.yaml`; the fixture
+   works without them.
 5. **Fresh consumers** (release workflow): install the packed archive into an
    empty Node project and an empty Worker project.
 
