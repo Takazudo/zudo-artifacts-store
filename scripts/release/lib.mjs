@@ -92,9 +92,12 @@ export function promoteChangelog(text, base, version, date) {
   assert.ok(!parsed.versions.includes(version), `CHANGELOG.md already has ${version}`);
   if (parsed.versions.length) assert.equal(parsed.versions[0], base, "latest CHANGELOG version is not the package version");
   const sections = text.split(/^## /m);
-  const body = sections[1].slice("Unreleased".length).trim();
+  // Empty Keep a Changelog subsections stay under Unreleased only, not in the released notes.
+  const body = sections[1].slice("Unreleased".length).trim().split(/^(?=### )/m)
+    .filter(part => !part.startsWith("### ") || part.split("\n").slice(1).some(line => line.trim()))
+    .map(part => part.trim()).join("\n\n");
   sections[1] = `Unreleased\n\n## ${version} (${date})\n\n${body}\n\n`;
-  return sections.join("## ");
+  return sections.join("## ").trimEnd() + "\n";
 }
 
 export function releasable(pkg, version) {
