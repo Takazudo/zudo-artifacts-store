@@ -35,7 +35,9 @@ subsections. With no explicit choice, the release script judges the bump:
 
 An explicit `patch`, `minor`, `major` or stable `X.Y.Z` overrides the judgment. Only
 stable versions are released, and every release must exceed every public version.
-The one-time registration placeholder (`0.0.0-bootstrap.N`, see below) is ignored.
+The registration placeholders (`0.0.0-bootstrap.N` and npm's own `0.0.0-stage`
+reservation, see below) are ignored. A package with no public versions yet (the registry
+answers 404) is releasable; npm's trusted publisher decides whether the publish is accepted.
 
 ## Toolchain
 
@@ -68,7 +70,7 @@ prints the next safe step. `resume --version X.Y.Z` prints the same for a known 
    `release-<run>-1` and verifies `evidence.json` (run, attempt, revision, version, CI run,
    inventory, SHA-256, SHA-512 integrity and the consumer checks) against the archive. It
    prints the rehearsal run ID and the archive SHA-256. A dry-run may precede the
-   one-time npm registration; publication may not. The evidence stays in the run's
+   one-time npm setup; publication needs the trusted publisher. The evidence stays in the run's
    artifact for 30 days and in the local evidence directory.
 5. **Publish.** `node scripts/release/release.mjs publish --version X.Y.Z --rehearsal <run> --digest <sha256>`
    rechecks the rehearsal and the registry, refuses if an earlier publish attempt reached

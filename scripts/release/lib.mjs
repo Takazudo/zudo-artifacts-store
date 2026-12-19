@@ -12,9 +12,9 @@ export const repositoryUrl = `git+https://github.com/${repo}.git`;
 export const archiveName = "package.tgz";
 export const evidenceName = "evidence.json";
 export const exportsExpected = [".", "./node", "./testing"];
-// The one-time registration placeholder that npm needs before trusted publishing can be
-// configured. It is never a release and never counts as a prior stable version.
-export const bootstrapPattern = /^0\.0\.0-bootstrap(\.\d+)?$/;
+// Registration placeholders: our README-only bootstrap and npm's own staged-publishing
+// reservation. Neither is a release, and neither counts as a prior stable version.
+export const bootstrapPattern = /^0\.0\.0-(bootstrap(\.\d+)?|stage)$/;
 
 const STABLE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const SHA = /^[a-f0-9]{40}$/;
@@ -202,7 +202,7 @@ export function verifyEvidence(record, expected, bytes, inventory) {
   for (const check of record.checks) assert.equal(check.status, "passed", `consumer check ${check.id} did not pass`);
 }
 
-// Prior public versions, ignoring only the registration placeholder.
+// Prior public versions, ignoring only the registration placeholders.
 export function priorVersions(packument) {
   if (!packument) return [];
   assert.equal(packument.name, name);
@@ -211,7 +211,9 @@ export function priorVersions(packument) {
 
 export function available(packument, version) {
   stable(version);
-  assert.ok(packument, "the package is not registered on npm yet (complete the one-time registration first)");
+  // A package whose placeholder is staged but unpublished has no public document (404). npm's
+  // trusted publisher, not this check, decides whether the first publication is accepted.
+  if (!packument) return;
   assert.equal(packument.name, name);
   assert.ok(!Object.hasOwn(packument.versions ?? {}, version), `${version} already exists on npm`);
   for (const prior of priorVersions(packument)) {

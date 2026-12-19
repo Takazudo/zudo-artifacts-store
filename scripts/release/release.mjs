@@ -271,8 +271,7 @@ async function dryRun({ version, evidence }) {
   releasable(manifest, version);
   const ci = ciRun(sha);
   assert.ok(ci?.conclusion === "success", `main CI for ${sha} has not succeeded`);
-  const packument = await registryJSON(undefined, { allowMissing: true });
-  if (packument) available(packument, version);
+  available(await registryJSON(undefined, { allowMissing: true }), version);
   const runId = await dispatch({ mode: "dry-run", revision: sha, version, rehearsal: "", digest: "" });
   console.log(`dry-run run ${runId}: https://github.com/${repo}/actions/runs/${runId}`);
   const run = await waitFor(runId);
