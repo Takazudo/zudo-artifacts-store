@@ -1,0 +1,32 @@
+---
+title: "Runtime entry points"
+description: "Select a transport and supply durable storage."
+sidebar_position: 1
+---
+
+## Worker-safe root
+
+Import `createSmartHttpTransport` from `@takazudo/zudo-artifacts-store` to push via Git smart HTTP. Use the Artifacts binding for repository management, tokens and reads. The [complete example](../getting-started/quick-start.mdx) uses the same transport.
+
+| Application interface | Responsibility |
+| --- | --- |
+| DeliveryStore | Persist ordered intents, guard leases and record receipts. |
+| SnapshotLoader | Resolve the captured manifest and exact bytes by snapshot reference. |
+| DestinationResolver | Resolve repository and short-lived credentials or return null when disabled. |
+
+## Node and tests
+
+Use `/node` only with Node.js 22.12.0 or later and native Git on PATH. The `/testing` entry works in Workers and Node. Run `deliveryStoreConformance` against your own store.
+
+```ts
+import { createNativeGitTransport } from "@takazudo/zudo-artifacts-store/node";
+import { createMemoryDeliveryStore } from "@takazudo/zudo-artifacts-store/testing";
+
+const transport = createNativeGitTransport();
+const store = createMemoryDeliveryStore();
+console.log(typeof transport.push, store.job("missing"));
+```
+
+## Hosted behavior
+
+The local simulator exercises the binding and protocol. It cannot establish hosted quota enforcement, refusal messages or event ordering. Check the current [Cloudflare limits](https://developers.cloudflare.com/artifacts/platform/limits/) before selecting budgets. See the [contract](https://github.com/Takazudo/zudo-artifacts-store/blob/main/docs/architecture.md) for state transitions.

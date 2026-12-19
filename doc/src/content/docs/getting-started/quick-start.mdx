@@ -1,0 +1,80 @@
+---
+title: "Your first checkpoint"
+description: "Push a Markdown file to an in-memory repository."
+sidebar_position: 1
+---
+
+Use Node.js 26 for this walkthrough so you can run TypeScript directly. The package supports Node.js 22.12.0 and later.
+
+## Install
+
+```sh
+npm install @takazudo/zudo-artifacts-store@0.1.0
+```
+
+## Capture and deliver
+
+Save this as `checkpoint.mts`. The test store holds one immutable file and one intent. Its remote accepts Git requests in memory, so the example needs no network access after installation.
+
+```ts
+import {
+  createSmartHttpTransport, runDeliverySlice,
+  sha256Hex, snapshotManifestDigest,
+  type SnapshotManifestV1,
+} from "@takazudo/zudo-artifacts-store";
+import {
+  createMemoryDeliveryStore, createMemoryGitRemote,
+} from "@takazudo/zudo-artifacts-store/testing";
+
+const bytes = new TextEncoder().encode("# First draft");
+const manifest: SnapshotManifestV1 = {
+  schema: "zudo-artifacts-store/snapshot", version: 1,
+  files: [{
+    path: "note.md", mode: "100644",
+    byteLength: bytes.length, sha256: await sha256Hex(bytes),
+  }],
+  assets: {
+    schema: "zudo-artifacts-store/asset-manifest",
+    version: 1, assets: [],
+  },
+};
+
+const store = createMemoryDeliveryStore();
+const actor = {
+  name: "Writer", email: "writer@example.invalid",
+  timestamp: 1766102400,
+};
+store.enqueue({
+  operationId: "save-1", repositoryKey: "note",
+  sequence: 1, destinationGeneration: 0,
+  ownershipScope: "group", aggregateId: "note",
+  sourceRevision: "1", snapshotRef: "note/1",
+  snapshotDigest: await snapshotManifestDigest(manifest),
+  author: actor, committer: actor,
+  message: "First checkpoint", trailers: [],
+});
+
+const remote = createMemoryGitRemote();
+const repository = remote.createRepository("demo", "note");
+const deliver = () => runDeliverySlice({
+  store, transport: createSmartHttpTransport({ fetch: remote.fetch }),
+  snapshots: { load: async () => ({
+    manifest, files: { read: async () => bytes },
+  }) },
+  destinations: { resolve: async () => ({
+    repository, credential: remote.issueCredential(60000),
+  }) },
+  now: Date.now, maxMs: 10000,
+  maxRepositories: 1, leaseMs: 30000,
+});
+await deliver();
+const receipt = store.job("save-1")?.receipt;
+if (!receipt || receipt.commit !== remote.head("note")) {
+  throw new Error("Expected a delivered checkpoint");
+}
+console.log(receipt.commit);
+```
+
+## Check the receipt
+
+Run `node checkpoint.mts`. The printed commit ID matches the remote head. Restarting discards the store. For a durable implementation, [separate capture from delivery](../guides/delivery.mdx).

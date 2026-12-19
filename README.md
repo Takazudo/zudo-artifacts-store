@@ -4,8 +4,9 @@ Git-backed checkpoint delivery, versioned asset manifests and portable exports
 for [Cloudflare Artifacts](https://developers.cloudflare.com/artifacts/), built
 for Cloudflare Workers applications.
 
-> **Status:** under development, not yet on npm. The 0.1.0 contract is frozen
-> in [docs/architecture.md](docs/architecture.md); the implementation is in progress.
+[English documentation](https://zudo-artifacts-store.zudolab.dev/) · [日本語ドキュメント](https://zudo-artifacts-store.zudolab.dev/ja/)
+
+Install [0.1.0 from npm](https://www.npmjs.com/package/@takazudo/zudo-artifacts-store) with `npm install @takazudo/zudo-artifacts-store@0.1.0`.
 
 ## What it does
 
