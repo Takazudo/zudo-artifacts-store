@@ -31,6 +31,25 @@ minor release may contain breaking changes; they are always listed under
   SHA-256 verification, authorization and limits checked before any byte, and
   an export report that lists missing assets instead of substituting bytes.
 - Tree conformance fixtures checked against real Git.
+- `createSmartHttpTransport`: a dependency-free Git smart HTTP receive-pack
+  client for Workers (protocol v1, `report-status`, side-band, a version 2
+  pack without deltas, expected-head checks before and after sending, no
+  force), with `updateRefs` for guarded non-branch refs, and
+  `parseRefAdvertisement`.
+- `createNativeGitTransport` in `./node`: the reference transport over the
+  `git` CLI, with credentials kept out of argv and every object id checked.
+- `runDeliverySlice` and `DeliverySliceReport`: bounded slices that reconcile
+  unknown outcomes first, deliver each lease as exactly one push of chained
+  commits with per-intent receipts, split batches to the delivery budget, and
+  isolate snapshots that fail verification.
+- `classifyRefusal` and `DEFAULT_REFUSAL_PATTERNS`, `normalizePushedEvent`,
+  `ensureRepository`, `issueToken`, `repositoryPresence`,
+  `requestRepositoryDeletion`, `RemoteObjectReader` and
+  `createBindingObjectReader`.
+- `./testing`: `createMemoryGitRemote`, `createMemoryArtifactsBinding`,
+  `faultInjectingTransport`, `faultInjectingStore` and
+  `deliveryStoreConformance`.
+- Commit-chain conformance fixtures checked against real Git.
 
 ### Changed
 
@@ -43,3 +62,9 @@ minor release may contain breaking changes; they are always listed under
 ### Security
 
 ### Breaking
+
+- Changes to the frozen 0.1.0 surface, agreed before release (see
+  "Changes after sign-off" in `docs/architecture.md`): `DeliveryStore.release`
+  and `DeliveryLease.attempt` are required; `ArtifactsErrorClass` gains
+  `retry-exhausted`; `DeliveryEvent` gains `released`; the binding types use
+  `treeHash` and `listRefs().head` as `{ target, hash } | null`.

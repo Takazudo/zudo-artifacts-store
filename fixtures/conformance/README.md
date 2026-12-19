@@ -12,6 +12,9 @@ the canonical `.zudo-artifacts/assets.json`) or `{ error }` for input the path
 policy must refuse before reading any byte. `test/unit/conformance-tree.test.ts`
 runs every case through `materializeTree`.
 
-Commit-level cases (commit ids, renames, deletions, multi-commit chains) are
-added with the commit and transport work; see
-`docs/architecture.md#conformance-fixtures` for the required coverage.
+Commit-level cases live in `commits/`. A case is `{ name, description,
+commits }`; each commit has `files`, `assets`, `author`, `committer`,
+`message`, `trailers` and `expected: { root, commit }`, and its parent is the
+previous commit of the chain. `test/unit/conformance-commit.test.ts` rebuilds
+every chain with real Git (`git add`, `write-tree`, `commit-tree`) and checks
+that `materializeTree` plus the commit encoder give the same ids.

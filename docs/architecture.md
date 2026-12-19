@@ -27,6 +27,16 @@ Anything only one consumer might need someday is left out.
 Source: the Artifacts docs (Workers binding, Git protocol, limits, pricing,
 local development, event subscriptions).
 
+- **Binding shapes** (checked against the local simulator, wrangler 4.176, on
+  2026-12-19, because the binding reference page names the result types
+  without listing their fields): `readCommit` returns `{ hash, treeHash,
+  parents, message, author, committer, authoredAt, committedAt }` (the field is
+  `treeHash`, not `tree`); `listRefs().head` is `{ target, hash }` or `null`;
+  `createToken` returns `{ id, plaintext, scope, expiresAt }`. The reference
+  page agrees where it says anything: `head` is "the symbolic HEAD target and
+  its SHA-1, or null", tokens carry `plaintext` and `expiresAt`, and
+  `readTree` accepts a tree or a commit id. The structural types in
+  `src/repository.ts` follow the simulator.
 - **The Workers binding cannot write.** Namespace methods are `create`, `get`,
   `list`, `import` and `delete`. A repository handle offers `info`,
   `createToken(scope, ttl)`, `listTokens`, `revokeToken`, `fork`, `log`,
@@ -48,8 +58,14 @@ local development, event subscriptions).
   100:1 and token operations 5:1. Per-repository pricing is announced but not
   active.
 - **Not documented, so not assumed:** whether deleting a ref or repository
-  reclaims capacity promptly, push-time error text for capacity refusals, and
-  event delivery guarantees or ordering.
+  reclaims capacity promptly, push-time error text for capacity refusals (the
+  errors page lists only REST/binding codes such as `MEMORY_LIMIT`), and event
+  delivery guarantees or ordering.
+- **Receive-pack capabilities** advertised by the local simulator:
+  `report-status report-status-v2 delete-refs side-band-64k quiet atomic
+  ofs-delta object-format=sha1`. The Worker transport uses only
+  `report-status`, `side-band-64k`, `quiet` and, for multi-ref updates,
+  `atomic`.
 - **Local simulator:** `wrangler dev`, the Vite plugin and the Workers Vitest
   integration run a local Artifacts simulator that supports real `git` push and
   clone over loopback (Git ≥ 2.32, Wrangler ≥ 4.163). Events are not published
@@ -83,9 +99,55 @@ Why:
 5. Native Git remains the reference implementation and the right choice on
    hosts that already run Node, so conformance tests compare both.
 
-Only objects the remote does not have are sent. The transport learns the
-parent's tree through the binding's `readTree` (or from the application's last
-receipt and a cached tree inventory) and omits unchanged blobs and subtrees.
+Only objects the remote does not have are sent. Within a batch, every commit
+after the first sends only objects the earlier commits did not. For the first
+commit, the runner reads the parent tree through an optional
+`RemoteObjectReader` (`createBindingObjectReader(binding)`), descending only
+into directories whose ids differ, and omits unchanged blobs and subtrees.
+Without a reader the first commit sends its whole tree, which Git accepts.
+The native transport instead fetches the parent shallowly (`--depth=1`) and
+lets `git push` compute the difference.
+
+**How the Worker transport pushes** (`createSmartHttpTransport`):
+
+1. Refuses a credential that expires within `credentialSkewMs` (10 s) without
+   any request.
+2. `GET info/refs?service=git-receive-pack` with `Authorization: Bearer`.
+   A 401/403 is a `credential` refusal and any other failure an `other`
+   refusal, both with no Git effect because nothing was sent. If the
+   advertised `refs/heads/main` is not `expectedHead`, the outcome is
+   `rejected-stale` and no pack is sent.
+3. `POST git-receive-pack` with one command `<expected> <intended>
+   refs/heads/main` (zero id for an unborn branch), then a version 2 pack of
+   whole objects, each deflated with `CompressionStream("deflate")`. There is
+   no force flag in the protocol; the server applies the update only if the
+   branch still has the old value.
+4. `ok refs/heads/main` with `unpack ok` is `accepted`. A lost connection or
+   timeout is `uncertain`, and so is a truncated or malformed report. An `ng`,
+   an unpack error or a non-200 status leads to one more advertisement read:
+   the intended head means `accepted`, any other head means `rejected-stale`,
+   and only an unchanged head yields `refused`, classified from all the text
+   the remote sent (HTTP body, side-band messages, `ng` reason). A 408 or 5xx
+   after the pack was sent is `uncertain` even with an unchanged head, because
+   a gateway error does not prove the update will not still land.
+
+Both requests use `redirect: "manual"`: a 3xx is never followed, so the token
+and the pack never go to another URL; before sending it is a refusal with no
+Git effect, after sending it is settled as above. Advertisement and report
+bodies are read up to 8 MiB; a longer answer is treated as malformed.
+
+**How the native transport pushes** (`createNativeGitTransport`, `./node`):
+a scratch bare repository per push; no user or system Git configuration
+(`GIT_CONFIG_NOSYSTEM`, a private `HOME`); the bearer header and an empty
+credential helper passed through `GIT_CONFIG_*` environment variables, never
+argv; `ls-remote` for the expected-head check; a `--depth=1` fetch of the
+parent; objects written with `hash-object` and `mktree --batch`, each id
+compared with the supplied one (a mismatch is an `integrity` error); and a
+plain `git push --porcelain <intended>:refs/heads/main` without any force or
+lease option. The remote still checks that the branch has the old value git
+advertised; in the window between the expected-head check and the push the
+only update git can make is a fast-forward, so history is never rewritten.
+Failures are settled with a second `ls-remote`, as in the Worker transport.
 
 **Proof required before 0.1.0** (tracked by the transport task):
 
@@ -137,8 +199,9 @@ is ESM only, has `sideEffects: false`, and ships `.d.ts` files for every entry.
 
 ## Public API
 
-Names marked *(scaffolded)* exist now; the rest are planned and owned by the
-snapshot and transport tasks. The names, signatures and semantics below are
+Names marked *(scaffolded)* or *(implemented)* exist now. The transport and
+delivery task changed the frozen surface in the ways listed under
+"Changes after sign-off". The names, signatures and semantics below are
 frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
 
 ### Snapshot and assets — `src/snapshot.ts`, `src/snapshot-tree.ts`, `src/paths.ts`, `src/canonical.ts`
@@ -222,8 +285,14 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
 - `generationRepositoryName(prefix, scopeKey, generation)` *(scaffolded,
   optional)*. Applications may supply their own opaque names instead.
 - `ensureRepository`, `issueToken`, `repositoryPresence`,
-  `requestRepositoryDeletion` *(planned)*: survive a lost create response by
-  re-reading the name; treat deletion as requested, not proven.
+  `requestRepositoryDeletion` *(implemented, `src/repository-binding.ts`)*:
+  survive a lost create response by re-reading the name (`ALREADY_EXISTS`
+  after a create means an earlier attempt succeeded); tokens default to a
+  900-second TTL within the provider's 60 s–1 year range and are returned,
+  never stored; deletion is reported as requested, not proven.
+- `RemoteObjectReader` and `createBindingObjectReader(binding)`
+  *(implemented)*: read-only `readCommit` → `{ tree, parents }` and `readTree`
+  over the binding, `null` for a missing object.
 
 ### Transport — `src/transport.ts`
 
@@ -233,11 +302,22 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
   class and proof that Git state did not change) or `uncertain`.
 - `updateRefs` moves or deletes a non-branch ref (for example an application's
   "published" pointer) with an expected old value.
-- `createSmartHttpTransport({ fetch })` *(planned, default entry)*,
-  `createNativeGitTransport(options)` *(planned, `./node`)*.
-- `parseRefAdvertisement`, `classifyRefusal` *(planned)*: capacity is decided
-  only from unambiguous provider text **and** an unchanged remote head;
-  anything else is an ordinary transient failure.
+- `createSmartHttpTransport(options)` *(implemented, default entry)*: options
+  `fetch`, `timeoutMs` (60 s), `credentialSkewMs`, `now`, `compression`
+  (`deflate` or `store`) and `refusalPatterns`. Implements `updateRefs` with
+  the same expected-old guard (`atomic` for several refs, `delete-refs` for
+  deletions); it refuses to touch `refs/heads/main`.
+- `createNativeGitTransport(options)` *(implemented, `./node`)*: options
+  `gitPath`, `timeoutMs` (120 s), `caFile`, `scratchDir`, `credentialSkewMs`,
+  `now` and `refusalPatterns`. It does not implement `updateRefs`.
+- `parseRefAdvertisement` *(implemented)*.
+- `classifyRefusal(evidence, patterns?)` and `DEFAULT_REFUSAL_PATTERNS`
+  *(implemented, `src/refusal.ts`)*: capacity is decided only from text that
+  names the scope (repository or account) **and** a limit being exceeded,
+  **and** an unchanged remote head. Cloudflare documents no such text, so the
+  default patterns are unverified guesses and can be replaced; anything that
+  matches nothing is `other`, which delivery treats as transient and
+  escalates after `maxAttempts`.
 
 ### Delivery — `src/delivery.ts`
 
@@ -256,19 +336,30 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
 - `DeliveryReceipt`, `DeliveryLease`, `DeliveryStore`, `UnknownDelivery`,
   `ReconciliationVerdict` *(scaffolded)*.
 - `nextDeliveryState`, `deliveryStatus`, `isRetryableClass` *(scaffolded)*.
-- `runDeliverySlice(options: DeliverySliceOptions)` *(planned; options type
-  scaffolded)*: reconciles `needsReconciliation`, then claims `due`
-  repositories, loads snapshots, builds chained commits, pushes, records
-  receipts, and stops within `maxMs` and `maxRepositories` so it fits in
-  `ctx.waitUntil`, an opportunistic sweep or a cron trigger. With no
-  destination it does nothing and reports `disabled`.
+- `runDeliverySlice(options: DeliverySliceOptions): Promise<DeliverySliceReport>`
+  *(implemented, `src/delivery-runner.ts`)*: reconciles `needsReconciliation`,
+  then claims `due` repositories, loads snapshots, builds chained commits,
+  pushes, records receipts, and stops within `maxMs` and `maxRepositories` so
+  it fits in `ctx.waitUntil`, an opportunistic sweep or a cron trigger. With
+  no destination it hands the lease back and reports `disabled`. The report
+  lists one entry per repository touched with its action (`delivered`,
+  `receipt-unrecorded`, `reconciled-present|absent|diverged`, `unknown`,
+  `retry-wait`, `refused`, `conflict`, `invalid`, `disabled`, `unreachable`,
+  `lease-lost`), the operation ids and the error class. Commits carry the
+  application's trailers followed by `Zas-Operation: <operationId>` and
+  `Zas-Snapshot: <snapshotDigest>`; an application trailer with a reserved key
+  fails the intent as `invalid-input`.
+- `defaultRetryAt(attempt, now)`: 30 s doubling to 1 h.
 
 ### Events — `src/events.ts`
 
 - `ArtifactsPushedEventV1`, `NormalizedPushHint` *(scaffolded)*.
-- `normalizePushedEvent(event, expected)` *(planned)*: checks namespace,
-  repository and ref, returns a dedupe key, and tolerates truncated commit
-  lists. A hint only schedules reconciliation.
+- `normalizePushedEvent(event, expected)` *(implemented)*: checks type,
+  namespace, optional repository and ref (default `refs/heads/main`), and
+  returns null for anything else. The dedupe key is
+  `<namespace>/<repo>:<ref>:<before>..<after>`, so a redelivered event gives
+  the same key. Zero ids become `null`; `truncated` is set when the commit list
+  is shorter than `totalCommitsCount`. A hint only schedules reconciliation.
 
 ### Export — `src/export.ts`, `src/export-zip.ts`
 
@@ -302,11 +393,24 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
 
 ### Testing — `./testing`
 
-- `createMemoryDeliveryStore` *(scaffolded)*.
-- `createMemoryArtifactsBinding`, `createMemoryGitRemote` (an in-memory
-  receive-pack/upload-pack server) and `faultInjectingTransport` *(planned)*:
-  lost response, push accepted but receipt lost, head moved, capacity refusal,
-  expired token, truncated response.
+- `createMemoryDeliveryStore` *(implemented)*, including `release` and attempt
+  counting.
+- `deliveryStoreConformance(create)` *(implemented)*: framework-agnostic
+  cases every application `DeliveryStore` must pass, including `release`,
+  attempts, lease expiry, reconciliation guards and operator retry. Run them
+  with `for (const c of deliveryStoreConformance(make)) it(c.name, c.run)`.
+- `createMemoryGitRemote(options)` *(implemented)*: an in-memory smart HTTP
+  receive-pack server exposed as a `fetch`. It verifies the pack trailer,
+  every object id, connectivity from the new head, the expected old value and
+  fast-forward, and it scripts faults: `capacity-repository`,
+  `capacity-account`, `drop-response` (applied, response lost),
+  `truncate-response`, `move-head`, `server-error`, `refuse-text`. Tokens
+  expire on the injected clock. It does not serve upload-pack.
+- `createMemoryArtifactsBinding(remote)` *(implemented)*: the binding shapes
+  above over the memory remote, with a lost-create-response fault.
+- `faultInjectingTransport(inner)` (`lose-response`, `throw-after-send`,
+  `refuse`, `before-send`) and `faultInjectingStore(store, { failFinish,
+  failMarkUnknown })` *(implemented)*.
 
 ## Delivery contract
 
@@ -332,8 +436,40 @@ of intents. The runner loads each intent's captured snapshot through the
 parent is `lease.expectedHead`, which is the stored head the store advanced
 with the last receipt (`null` before the first delivery), and each later
 commit's parent is the previous commit of the batch. They are pushed in one
-pack with one ref update. The batch is split so each push stays within the delivery
-budget. Each intent gets its own receipt.
+pack with one ref update. Each intent gets its own receipt.
+
+**One lease is exactly one push.** Before dispatching, the runner hands the
+unsent tail of a lease back with `release(lease, keep)` when:
+
+- the objects the remote is missing would exceed `maxObjectsPerPush` or
+  `maxPackBytes` (the budget is clamped to the provider limits, with 64 KiB
+  of the push limit left for the request's command lines; the pack size is
+  estimated from above by the larger of zlib's stored-block size and its
+  deflate worst case for every object);
+- an intent's snapshot fails verification or its commit inputs are invalid
+  (the intents before it are delivered; that intent alone is then failed as
+  `integrity` or `invalid-input`, and the ones after it wait behind it);
+- the destination generation changes inside the lease;
+- the destination resolves to `null` (everything is handed back).
+
+A single snapshot whose missing objects exceed the budget cannot be pushed and
+is failed as `invalid-input` with the report reason
+`snapshot-over-push-budget`.
+
+A push is aborted at the slice deadline or one second before its lease
+expires, whichever is first, and reported `uncertain`, so a slow push can never
+overlap a reconciliation that already decided the commit was absent. Without a `RemoteObjectReader`, "missing" means
+the whole first tree of a lease, so applications with large aggregates should
+pass a reader. Because reconciliation compares the remote head with exactly the
+last commit of one push, it never has to explain a partial landing.
+
+**Bounded retries.** `DeliveryLease.attempt` counts the claims of the front
+intent since it was enqueued or last requeued by `operatorRetry`. Retryable
+refusals (`transient`, `credential-expired`, and unrecognised refusal text)
+wait with `retryAt(attempt, now)`; from `maxAttempts` (default 8) on they are
+recorded as `retry-exhausted`, a terminal class shown as `delivery-failed`,
+so a real capacity refusal with undocumented wording can never retry silently
+forever.
 
 ### States
 
@@ -380,7 +516,8 @@ destination.
 
 | Method | Purpose and guard |
 | --- | --- |
-| `claim(key, now, leaseMs, max)` | Moves due `retry-wait` jobs and expired leases first (unsent → `queued`, dispatched → `unknown`), then leases the oldest `queued` prefix; serialized per repository |
+| `claim(key, now, leaseMs, max)` | Moves due `retry-wait` jobs and expired leases first (unsent → `queued`, dispatched → `unknown`), then leases the oldest `queued` prefix; serialized per repository; reports `attempt` |
+| `release(lease, keep)` | Before `markDispatched` only: keeps the first `keep` (≥ 0) intents and returns the rest to `queued` (event `released`), not counting their claim as an attempt; `keep` 0 ends the lease; lease token |
 | `markDispatched(lease)` | Fences the point after which only reconciliation may resend; lease token |
 | `finish(lease, receipts)` | One receipt per intent, in order; moves the stored head; lease token and expected head |
 | `markUnknown(lease)` | Lost or ambiguous outcome; lease token |
@@ -390,7 +527,8 @@ destination.
 | `resolveUnknown(unknown, verdict)` | Applies `present` (recovered receipts, head advances), `absent` (`retry-wait` at `retryAt`, only if the observed head equals the stored head) or `diverged` (conflict); guarded on the operation ids still being `unknown` and the stored head |
 | `operatorRetry(key)` | Explicit retry: requeues the front `retry-wait`, conflict, capacity and failed jobs; never touches `unknown` or delivered jobs |
 
-Each call after `claim` is guarded as listed. Applications implement the port on their own tables and
+`./testing` exports `deliveryStoreConformance`, which every production store
+should run. Each call after `claim` is guarded as listed. Applications implement the port on their own tables and
 compose it into their own statements. The package does not ship a database
 schema in 0.1.0.
 
@@ -450,6 +588,9 @@ transport and the tree materializer must reproduce them exactly. Cases cover:
 Japanese and other Unicode names, nested directories, sort order of names that
 differ only by a trailing `/`, executable files, empty files, renames,
 deletions, a multi-commit chain, and paths rejected by the path policy.
+Commit chains live in `fixtures/conformance/commits/` and are checked against a
+chain rebuilt by real Git (`git add`, `write-tree`, `commit-tree`) on every
+run.
 
 ## Decisions recorded at sign-off
 
@@ -464,3 +605,23 @@ deletions, a multi-commit chain, and paths rejected by the path policy.
 4. **History is linear**: every commit has at most one parent, only
    `refs/heads/main` carries checkpoints, and merge commits are not produced or
    supported.
+
+## Changes after sign-off
+
+Agreed with the program coordinator on 2026-12-19 while implementing transport
+and delivery:
+
+1. **Binding types corrected** to the observed shapes (`treeHash`,
+   `listRefs().head` as `{ target, hash } | null`, `createToken` with `id` and
+   `scope`); see "Binding shapes" above.
+2. **`DeliveryStore.release(lease, keep)`** added, with the `released` event
+   (`leased → queued`), so one lease is always exactly one push.
+3. **`DeliverySliceOptions.remote?: RemoteObjectReader`** and
+   `createBindingObjectReader` added; also `maxAttempts?`.
+4. **`runDeliverySlice` returns `DeliverySliceReport`.**
+5. **`DeliveryLease.attempt`** added (required: every store reports it, so the
+   runner can always bound retries).
+6. **Unrecognised refusals stay transient but are bounded**: the new
+   `ArtifactsErrorClass` `retry-exhausted` (projected as `delivery-failed`)
+   records a retryable refusal that reached `maxAttempts`. Capacity text
+   patterns are unverified and overridable.

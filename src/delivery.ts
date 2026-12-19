@@ -2,6 +2,7 @@ import type { CommitTrailer, GitSignature } from "./commit.js";
 import type { ArtifactsErrorClass } from "./errors.js";
 import type { DeliveryBudget } from "./limits.js";
 import type { RepositoryIdentity } from "./repository.js";
+import type { RemoteObjectReader } from "./repository-binding.js";
 import type { GitTransport, TransportCredential } from "./transport.js";
 import type { GitObjectId, Sha256Hex, SnapshotByteSource, SnapshotManifestV1 } from "./snapshot.js";
 
@@ -78,6 +79,7 @@ export type DeliveryEvent =
   | { type: "dispatch" }
   | { type: "acknowledged" }
   | { type: "lease-expired" }
+  | { type: "released" }
   | { type: "outcome-unknown" }
   | { type: "reconciled-present" }
   | { type: "reconciled-absent" }
@@ -101,7 +103,7 @@ export function nextDeliveryState(state: DeliveryJobState, event: DeliveryEvent)
     case "leased":
       if (event.type === "dispatch") return "dispatched";
       // Nothing was sent, so an expired or refused-before-send lease is safe to requeue.
-      if (event.type === "lease-expired") return "queued";
+      if (event.type === "lease-expired" || event.type === "released") return "queued";
       if (event.type === "refused") return refusedState(event.errorClass);
       return null;
     case "dispatched":
@@ -179,6 +181,12 @@ export interface DeliveryLease {
   /** The head recorded by the last receipt, or null before the first delivery. */
   expectedHead: GitObjectId | null;
   intents: DeliveryIntent[];
+  /**
+   * How many times the front intent has been claimed since it was enqueued or
+   * last requeued by `operatorRetry`, this claim included (so at least 1).
+   * The runner uses it for backoff and to stop retrying a recurring refusal.
+   */
+  attempt: number;
 }
 
 /**
@@ -218,6 +226,16 @@ export interface DeliveryStore {
    * Returns null when the front job is not claimable. Serializes per repository.
    */
   claim(repositoryKey: string, now: number, leaseMs: number, maxIntents: number): Promise<DeliveryLease | null>;
+  /**
+   * Before `markDispatched` only: keeps the first `keep` (0 or more) leased
+   * intents and returns the rest to `queued`, untouched and unsent. With
+   * `keep` 0 the lease ends. Guarded on the lease token and on no job of the
+   * lease being dispatched. One lease is always exactly one push, so the
+   * runner uses this to fit the delivery budget, to isolate a snapshot that
+   * fails verification, to stop at a destination-generation boundary and to
+   * hand work back when the destination is disabled.
+   */
+  release(lease: DeliveryLease, keep: number): Promise<boolean>;
   /** Records that bytes may leave the process. After this, only reconciliation may resend. */
   markDispatched(lease: DeliveryLease): Promise<boolean>;
   /** Stores receipts and the new head atomically, guarded on lease token and expectedHead. */
@@ -265,7 +283,7 @@ export interface DestinationResolver {
 }
 
 /**
- * Inputs of the planned `runDeliverySlice(options)`. Each slice first
+ * Inputs of `runDeliverySlice(options)`. Each slice first
  * reconciles `needsReconciliation`, then claims `due` repositories, loads each
  * intent's captured snapshot through `snapshots`, builds the chained commits
  * (the first parent is `lease.expectedHead`, the stored head from the last
@@ -282,7 +300,22 @@ export interface DeliverySliceOptions {
   maxMs: number;
   maxRepositories: number;
   leaseMs: number;
-  /** Backoff for retryable failures; returns the next attempt time. */
+  /** Backoff for retryable failures; returns the next attempt time. Default 30 s doubling to 1 h. */
   retryAt?: (attempt: number, now: number) => number;
+  /**
+   * A retryable refusal on this attempt or later is recorded as
+   * `retry-exhausted` (shown as delivery-failed) instead of waiting again.
+   * Default 8.
+   */
+  maxAttempts?: number;
+  /**
+   * Optional read access to remote objects (for example
+   * `createBindingObjectReader(env.ARTIFACTS)`). With it, a batch sends only
+   * objects missing from the parent tree and reconciliation can prove that an
+   * intended commit is an ancestor of a newer head. Without it, the first
+   * commit of a batch sends its whole tree and any head other than the
+   * expected parent or the intended commit is treated as diverged.
+   */
+  remote?: RemoteObjectReader;
   signal?: AbortSignal;
 }

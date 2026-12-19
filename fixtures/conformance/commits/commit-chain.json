@@ -1,0 +1,127 @@
+{
+  "name": "commit-chain",
+  "description": "A three-commit chain with Unicode paths, a rename, a deletion, an executable bit change, a multi-line message and trailers",
+  "commits": [
+    {
+      "files": [
+        {
+          "path": "README.md",
+          "mode": "100644",
+          "utf8": "# 日本語のノート\n"
+        },
+        {
+          "path": "章/一.md",
+          "mode": "100644",
+          "utf8": "一\n"
+        },
+        {
+          "path": "scripts/build.sh",
+          "mode": "100644",
+          "utf8": "#!/bin/sh\n"
+        }
+      ],
+      "assets": [],
+      "author": {
+        "name": "Checkpoint Writer",
+        "email": "writer@users.noreply.invalid",
+        "timestamp": 1766102400
+      },
+      "committer": {
+        "name": "zudo-artifacts-store",
+        "email": "writer@users.noreply.invalid",
+        "timestamp": 1766102400
+      },
+      "message": "最初のチェックポイント",
+      "trailers": [
+        {
+          "key": "Checkpoint-Id",
+          "value": "cp-1"
+        },
+        {
+          "key": "Zas-Operation",
+          "value": "op-1"
+        }
+      ],
+      "expected": {
+        "root": "385a2b21c4253dc5e76b44ff508d31928f494dce",
+        "commit": "ab70b90f301c9ff3ac81f2bdf8821d072e084b8a"
+      }
+    },
+    {
+      "files": [
+        {
+          "path": "README.md",
+          "mode": "100644",
+          "utf8": "# 日本語のノート\n"
+        },
+        {
+          "path": "章/いち.md",
+          "mode": "100644",
+          "utf8": "一\n"
+        },
+        {
+          "path": "scripts/build.sh",
+          "mode": "100755",
+          "utf8": "#!/bin/sh\n"
+        }
+      ],
+      "assets": [],
+      "author": {
+        "name": "Checkpoint Writer",
+        "email": "writer@users.noreply.invalid",
+        "timestamp": 1766106000
+      },
+      "committer": {
+        "name": "zudo-artifacts-store",
+        "email": "writer@users.noreply.invalid",
+        "timestamp": 1766106000
+      },
+      "message": "Rename a page\n\nThe body has two paragraphs.\n\n  An indented line stays as written.",
+      "trailers": [
+        {
+          "key": "Checkpoint-Id",
+          "value": "cp-2"
+        },
+        {
+          "key": "Zas-Operation",
+          "value": "op-2"
+        }
+      ],
+      "expected": {
+        "root": "106b8280a571d04af768f322f0d4542cb52e824a",
+        "commit": "12141114b941408d388e38d17e1fa7f85078d8ce"
+      }
+    },
+    {
+      "files": [
+        {
+          "path": "章/いち.md",
+          "mode": "100644",
+          "utf8": "一\n"
+        },
+        {
+          "path": "scripts/build.sh",
+          "mode": "100755",
+          "utf8": "#!/bin/sh\n"
+        }
+      ],
+      "assets": [],
+      "author": {
+        "name": "Checkpoint Writer",
+        "email": "writer@users.noreply.invalid",
+        "timestamp": 1766109600
+      },
+      "committer": {
+        "name": "zudo-artifacts-store",
+        "email": "writer@users.noreply.invalid",
+        "timestamp": 1766109600
+      },
+      "message": "Delete the README",
+      "trailers": [],
+      "expected": {
+        "root": "a5e6eef56f2562bb597f59f945c9774541b8fce5",
+        "commit": "0d558be4a2f6127a808b7a5894e1eb933d25e3aa"
+      }
+    }
+  ]
+}

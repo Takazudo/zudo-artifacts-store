@@ -1,0 +1,7 @@
+{
+  // Local-only fixture: the Artifacts binding runs on the local simulator (no `remote`), never a deployed account.
+  "name": "zudo-artifacts-store-worker-fixture",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "artifacts": [{ "binding": "ARTIFACTS", "namespace": "default" }]
+}
