@@ -127,7 +127,14 @@ lets `git push` compute the difference.
    an unpack error or a non-200 status leads to one more advertisement read:
    the intended head means `accepted`, any other head means `rejected-stale`,
    and only an unchanged head yields `refused`, classified from all the text
-   the remote sent (HTTP body, side-band messages, `ng` reason).
+   the remote sent (HTTP body, side-band messages, `ng` reason). A 408 or 5xx
+   after the pack was sent is `uncertain` even with an unchanged head, because
+   a gateway error does not prove the update will not still land.
+
+Both requests use `redirect: "manual"`: a 3xx is never followed, so the token
+and the pack never go to another URL; before sending it is a refusal with no
+Git effect, after sending it is settled as above. Advertisement and report
+bodies are read up to 8 MiB; a longer answer is treated as malformed.
 
 **How the native transport pushes** (`createNativeGitTransport`, `./node`):
 a scratch bare repository per push; no user or system Git configuration
@@ -435,8 +442,10 @@ pack with one ref update. Each intent gets its own receipt.
 unsent tail of a lease back with `release(lease, keep)` when:
 
 - the objects the remote is missing would exceed `maxObjectsPerPush` or
-  `maxPackBytes` (the budget is clamped to the provider limits; the pack size
-  is bounded by the stored-block size of every object);
+  `maxPackBytes` (the budget is clamped to the provider limits, with 64 KiB
+  of the push limit left for the request's command lines; the pack size is
+  estimated from above by the larger of zlib's stored-block size and its
+  deflate worst case for every object);
 - an intent's snapshot fails verification or its commit inputs are invalid
   (the intents before it are delivered; that intent alone is then failed as
   `integrity` or `invalid-input`, and the ones after it wait behind it);
@@ -444,7 +453,12 @@ unsent tail of a lease back with `release(lease, keep)` when:
 - the destination resolves to `null` (everything is handed back).
 
 A single snapshot whose missing objects exceed the budget cannot be pushed and
-is failed as `invalid-input`. Without a `RemoteObjectReader`, "missing" means
+is failed as `invalid-input` with the report reason
+`snapshot-over-push-budget`.
+
+A push is aborted at the slice deadline or one second before its lease
+expires, whichever is first, and reported `uncertain`, so a slow push can never
+overlap a reconciliation that already decided the commit was absent. Without a `RemoteObjectReader`, "missing" means
 the whole first tree of a lease, so applications with large aggregates should
 pass a reader. Because reconciliation compares the remote head with exactly the
 last commit of one push, it never has to explain a partial landing.

@@ -191,6 +191,8 @@ export function createNativeGitTransport(options: NativeGitTransportOptions = {}
       if (!after.ok) return { kind: "uncertain", reason: "network" };
       if (after.observation.head === request.intendedHead) return { kind: "accepted", head: request.intendedHead };
       if (after.observation.head !== request.expectedHead) return { kind: "rejected-stale", remoteHead: after.observation.head };
+      // A gateway error after the pack was sent does not prove the update will not still land.
+      if (/returned error: (?:408|5\d\d)\b|\bHTTP (?:408|5\d\d)\b/.test(pushed.stderr)) return { kind: "uncertain", reason: "malformed-response" };
       return { kind: "refused", refusal: refusalOf(`${pushed.stderr}\n${status?.summary ?? ""}`), gitEffect: "none" };
     });
   }

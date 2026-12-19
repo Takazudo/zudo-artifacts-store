@@ -199,6 +199,42 @@ describe.each(transports)("%s transport against git http-backend", (kind, make) 
     }
   });
 
+  it("treats a gateway error after sending as uncertain, not as a refusal", async () => {
+    backend.createRepository(`${kind}-gateway`);
+    const transport = make();
+    const built = buildTree({ "a.md": { text: "a" } });
+    const c1 = encodeCommit(commitInputs(built.tree, null, "One"));
+    backend.intercept = (request) => (request.method === "POST" ? { status: 502, body: "bad gateway" } : null);
+    try {
+      expect(await transport.push({ repository: repository(`${kind}-gateway`), credential, expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] }))
+        .toEqual({ kind: "uncertain", reason: "malformed-response" });
+    } finally {
+      backend.intercept = undefined;
+    }
+  });
+
+  it.runIf(kind === "smart-http")("refuses redirects instead of following them with the token", async () => {
+    backend.createRepository(`${kind}-redirect`);
+    backend.createRepository(`${kind}-elsewhere`);
+    const transport = make();
+    const built = buildTree({ "a.md": { text: "a" } });
+    const c1 = encodeCommit(commitInputs(built.tree, null, "One"));
+    const target = `/${kind}-elsewhere.git`;
+    for (const method of ["GET", "POST"]) {
+      backend.requests.length = 0;
+      backend.intercept = (request) => (request.method === method && request.path.startsWith(`/${kind}-redirect.git`)
+        ? { status: 307, body: "", headers: { location: `/git${target}${request.path.replace(`/${kind}-redirect.git`, "")}` } } : null);
+      try {
+        const outcome = await transport.push({ repository: repository(`${kind}-redirect`), credential, expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] });
+        expect(outcome.kind === "refused" || outcome.kind === "uncertain").toBe(true);
+      } finally {
+        backend.intercept = undefined;
+      }
+      expect(backend.requests.some((request) => request.path.startsWith(target))).toBe(false);
+    }
+    expect((await transport.readRemoteHead(repository(`${kind}-elsewhere`), credential)).head).toBeNull();
+  });
+
   it("rejects a commit whose parent the remote does not have and leaves the head", async () => {
     backend.createRepository(`${kind}-fsck`);
     const transport = make();

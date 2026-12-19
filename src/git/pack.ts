@@ -92,9 +92,19 @@ export async function encodePack(objects: readonly EncodedGitObject[], compressi
   return { chunks, byteLength, objectCount: objects.length };
 }
 
-/** A conservative upper bound of the pack size `store` compression would produce. */
+/**
+ * An upper bound of the pack size for either compression: the larger of
+ * zlib's stored-block size and its documented deflate worst case
+ * (`deflateBound`: n + n/4096 + n/16384 + n/2^25 + 13, header included),
+ * plus the entry header (at most 10 bytes) per object and the pack framing.
+ */
 export function estimatePackBytes(objects: Iterable<EncodedGitObject>): number {
-  let total = 32;
-  for (const object of objects) total += 10 + 6 + Math.ceil(object.content.length / 65535) * 5 + object.content.length + 4;
+  let total = 12 + 20;
+  for (const object of objects) {
+    const n = object.content.length;
+    const stored = 2 + Math.max(1, Math.ceil(n / 65535)) * 5 + n + 4;
+    const deflated = n + (n >>> 12) + (n >>> 14) + (n >>> 25) + 13;
+    total += 10 + Math.max(stored, deflated);
+  }
   return total;
 }

@@ -3,6 +3,7 @@ import { deliveryStatus } from "../../src/delivery.js";
 import { parseCommitHeader } from "../../src/git/commit.js";
 import { encodeBlob, encodeTree } from "../../src/git/objects.js";
 import { encodeCommit } from "../../src/git/commit.js";
+import { createSmartHttpTransport } from "../../src/smart-http.js";
 import { faultInjectingStore } from "../../src/testing/index.js";
 import { createHarness, signature } from "../support/delivery.js";
 
@@ -189,7 +190,7 @@ describe("runDeliverySlice", () => {
     const h = createHarness();
     await h.capture("post-a", 1, { "a.md": "a".repeat(5000) });
     const report = await h.slice({ budget: { maxPackBytes: 1000 } });
-    expect(report.entries[0]).toMatchObject({ action: "invalid", errorClass: "invalid-input" });
+    expect(report.entries[0]).toMatchObject({ action: "invalid", errorClass: "invalid-input", reason: "snapshot-over-push-budget" });
     expect(h.remote.requests).toHaveLength(0);
   });
 
@@ -263,6 +264,36 @@ describe("runDeliverySlice", () => {
     const report = await h.slice({ remote: h.remote.reader });
     expect(report.entries[0]).toMatchObject({ action: "reconciled-diverged", errorClass: "destination-conflict" });
     expect(h.store.job("post-a-op-1")!.state).toBe("conflict");
+  });
+
+  it("aborts a push that would outlive its lease and reports it unknown", async () => {
+    // The POST is held longer than the 500 ms the lease leaves after its safety margin.
+    const h = createHarness({
+      transport: (remote, now) => createSmartHttpTransport({
+        now,
+        fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method === "POST") {
+            await new Promise<void>((resolve, reject) => {
+              const timer = setTimeout(resolve, 1_500);
+              init.signal?.addEventListener("abort", () => { clearTimeout(timer); reject(init.signal!.reason); });
+            });
+          }
+          return remote.fetch(input, init);
+        }) as typeof fetch,
+      }),
+    });
+    await h.capture("post-a", 1, { "a.md": "a" });
+    const report = await h.slice({ leaseMs: 1_500 });
+    expect(report.entries[0]!.action).toBe("unknown");
+    expect(h.remote.head("post-a")).toBeNull();
+  });
+
+  it("treats a gateway error after sending as unknown and reconciles before resending", async () => {
+    const h = createHarness();
+    await h.capture("post-a", 1, { "a.md": "a" });
+    h.remote.inject({ kind: "server-error" });
+    expect((await h.slice()).entries[0]!.action).toBe("unknown");
+    expect((await h.slice()).entries.map((e) => e.action)).toEqual(["reconciled-absent", "delivered"]);
   });
 
   it("stops at the deadline and at maxRepositories", async () => {

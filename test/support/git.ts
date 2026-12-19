@@ -68,7 +68,7 @@ export interface HttpBackend {
   token: string;
   requests: Array<{ method: string; path: string }>;
   /** Replaces the next response for a path suffix. Used for fault injection over real HTTP. */
-  intercept?: ((request: { method: string; path: string }) => "drop-response" | { status: number; body: string } | null) | undefined;
+  intercept?: ((request: { method: string; path: string }) => "drop-response" | { status: number; body: string; headers?: Record<string, string> } | null) | undefined;
   close(): Promise<void>;
 }
 
@@ -104,7 +104,7 @@ export async function startHttpBackend(sandbox: GitSandbox, token = "test-token"
     const intercepted = backend.intercept?.({ method: request.method ?? "GET", path });
     if (intercepted && intercepted !== "drop-response") {
       request.resume();
-      response.writeHead(intercepted.status, { "content-type": "text/plain" }).end(intercepted.body);
+      response.writeHead(intercepted.status, { "content-type": "text/plain", ...intercepted.headers }).end(intercepted.body);
       return;
     }
     const child = spawn("git", ["http-backend"], {

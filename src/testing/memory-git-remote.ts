@@ -249,6 +249,8 @@ export function createMemoryGitRemote(options: MemoryGitRemoteOptions = {}): Mem
 
   const handler = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
+    // Like a real fetch, an aborted request fails before it reaches the server.
+    if (request.signal.aborted) throw request.signal.reason ?? new DOMException("aborted", "AbortError");
     const url = new URL(request.url);
     const match = /^\/git\/([^/]+)\/([^/]+)\.git\/(info\/refs|git-receive-pack|git-upload-pack)$/.exec(url.pathname);
     if (!url.href.startsWith(origin) || !match) return text(404, "not found");

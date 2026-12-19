@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizePushedEvent } from "../../src/events.js";
-import { encodePack, zlibStore } from "../../src/git/pack.js";
+import { encodePack, estimatePackBytes, zlibStore } from "../../src/git/pack.js";
 import { encodeBlob } from "../../src/git/objects.js";
 import { classifyRefusal } from "../../src/refusal.js";
 import {
@@ -69,6 +69,18 @@ describe("pack encoding", () => {
     const pack = await encodePack([encodeBlob(big), encodeBlob(new TextEncoder().encode("x"))]);
     expect(pack.objectCount).toBe(2);
     expect(new TextDecoder().decode(pack.chunks[0]!.subarray(0, 4))).toBe("PACK");
+  });
+
+  it("bounds the pack size from above for both compressions, even for incompressible data", async () => {
+    let state = 7;
+    const random = (n: number) => new Uint8Array(n).map(() => { state = (state * 1103515245 + 12345) >>> 0; return state >>> 24; });
+    for (const sizes of [[1], [16 * 1024], [64 * 1024], [16 * 1024 * 1024], [0, 1, 16 * 1024, 64 * 1024 + 7, 3 * 1024 * 1024]]) {
+      const objects = sizes.map((n) => encodeBlob(random(n)));
+      const bound = estimatePackBytes(objects);
+      for (const compression of ["deflate", "store"] as const) {
+        expect((await encodePack(objects, compression)).byteLength, `${compression} ${sizes.join(",")}`).toBeLessThanOrEqual(bound);
+      }
+    }
   });
 });
 

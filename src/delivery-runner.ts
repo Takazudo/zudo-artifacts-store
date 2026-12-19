@@ -34,6 +34,8 @@ export interface DeliverySliceEntry {
   /** The intents the action applied to, in order. */
   operationIds: string[];
   errorClass?: ArtifactsErrorClass;
+  /** A machine-readable detail, e.g. `snapshot-over-push-budget`, when there is one. */
+  reason?: string;
 }
 
 /**
@@ -50,6 +52,7 @@ const ANCESTRY_WALK_LIMIT = 256;
 const REMOTE_TREE_READ_LIMIT = 256;
 /** Leave this much of a lease unused before dispatching, so a slow push cannot outlive it unnoticed. */
 const LEASE_SAFETY_MS = 1_000;
+const PUSH_REQUEST_MARGIN_BYTES = 64 * 1024;
 
 export function defaultRetryAt(attempt: number, now: number): number {
   return now + Math.min(30_000 * 2 ** Math.max(0, attempt - 1), 3_600_000);
@@ -67,7 +70,7 @@ interface BuiltCommit {
 interface BuildResult {
   commits: BuiltCommit[];
   /** Why building stopped before the end of the intents, if it did. */
-  stop?: { reason: "budget" | "generation" } | { reason: "error"; errorClass: ArtifactsErrorClass };
+  stop?: { reason: "budget" | "generation" } | { reason: "error"; errorClass: ArtifactsErrorClass; detail: string };
 }
 
 function errorClassOf(error: unknown): ArtifactsErrorClass {
@@ -135,7 +138,8 @@ export async function runDeliverySlice(options: DeliverySliceOptions): Promise<D
   // Overrides may lower the budget, never raise a push past the provider limits.
   const budget: DeliveryBudget = {
     ...merged,
-    maxPackBytes: Math.min(merged.maxPackBytes, ARTIFACTS_PROVIDER_LIMITS.maxPushBytes),
+    // The margin covers the receive-pack command and flush lines that precede the pack in the request body.
+    maxPackBytes: Math.min(merged.maxPackBytes, ARTIFACTS_PROVIDER_LIMITS.maxPushBytes - PUSH_REQUEST_MARGIN_BYTES),
     maxObjectsPerPush: Math.min(merged.maxObjectsPerPush, ARTIFACTS_PROVIDER_LIMITS.maxObjectsPerPush),
     maxCommitsPerBatch: Math.max(1, Math.floor(merged.maxCommitsPerBatch)),
   };
@@ -147,16 +151,20 @@ export async function runDeliverySlice(options: DeliverySliceOptions): Promise<D
   let enabled = 0;
   let stopped: "deadline" | "aborted" | null = null;
 
-  const record = (repositoryKey: string, action: DeliverySliceAction, intents: DeliveryIntent[], errorClass?: ArtifactsErrorClass) => {
-    entries.push({ repositoryKey, action, operationIds: intents.map((intent) => intent.operationId), ...(errorClass ? { errorClass } : {}) });
+  const record = (repositoryKey: string, action: DeliverySliceAction, intents: DeliveryIntent[], errorClass?: ArtifactsErrorClass, reason?: string) => {
+    entries.push({
+      repositoryKey, action, operationIds: intents.map((intent) => intent.operationId),
+      ...(errorClass ? { errorClass } : {}), ...(reason ? { reason } : {}),
+    });
   };
   const canContinue = () => {
     if (options.signal?.aborted) { stopped = "aborted"; return false; }
     if (now() >= deadline) { stopped = "deadline"; return false; }
     return touched < options.maxRepositories;
   };
-  const signal = () => {
-    const remaining = Math.max(1, deadline - now());
+  /** Aborts at the slice deadline or, for a push, before its lease could expire, whichever comes first. */
+  const signal = (leaseExpiresAt = Number.POSITIVE_INFINITY) => {
+    const remaining = Math.max(1, Math.min(deadline, leaseExpiresAt - LEASE_SAFETY_MS) - now());
     const timeout = AbortSignal.timeout(remaining);
     return options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   };
@@ -189,8 +197,7 @@ export async function runDeliverySlice(options: DeliverySliceOptions): Promise<D
         tree = await materializeTree(manifest, files, { budget });
         commit = encodeCommit(deliveryCommitInputs(intent, tree.root, parent));
       } catch (error) {
-        const errorClass = errorClassOf(error);
-        return { commits, stop: { reason: "error", errorClass: errorClass === "transient" ? "transient" : errorClass } };
+        return { commits, stop: { reason: "error", errorClass: errorClassOf(error), detail: error instanceof Error ? error.message : "error" } };
       }
       if (index === 0 && parent !== null && options.remote) {
         try {
@@ -205,7 +212,7 @@ export async function runDeliverySlice(options: DeliverySliceOptions): Promise<D
       const nextCount = objectCount + objects.length;
       const nextBytes = packBytes + estimatePackBytes(objects);
       if (limitBudget && (nextCount > budget.maxObjectsPerPush || nextBytes > budget.maxPackBytes)) {
-        if (index === 0) return { commits, stop: { reason: "error", errorClass: "invalid-input" } };
+        if (index === 0) return { commits, stop: { reason: "error", errorClass: "invalid-input", detail: "snapshot-over-push-budget" } };
         return { commits, stop: { reason: "budget" } };
       }
       objectCount = nextCount;
@@ -244,7 +251,8 @@ export async function runDeliverySlice(options: DeliverySliceOptions): Promise<D
     const built = await build(unknown.intents, unknown.expectedHead, destination.repository, false);
     if (built.stop) {
       // The captured snapshot no longer verifies; the commit cannot be recomputed, so it stays unknown for an operator.
-      record(key, "invalid", unknown.intents, built.stop.reason === "error" ? built.stop.errorClass : "integrity");
+      record(key, "invalid", unknown.intents, built.stop.reason === "error" ? built.stop.errorClass : "integrity",
+        built.stop.reason === "error" ? built.stop.detail : undefined);
       return;
     }
     const last = built.commits.at(-1)!.commit.id;
@@ -292,10 +300,11 @@ export async function runDeliverySlice(options: DeliverySliceOptions): Promise<D
     if (built.commits.length === 0) {
       // The front intent itself cannot be built: isolate it and fail only it.
       const errorClass = built.stop?.reason === "error" ? built.stop.errorClass : "invalid-input";
+      const detail = built.stop?.reason === "error" ? built.stop.detail : undefined;
       if (!await store.release(lease, 1)) { record(key, "lease-lost", lease.intents); return; }
       lease = { ...lease, intents: lease.intents.slice(0, 1) };
       const recorded = await failLease(lease, errorClass);
-      record(key, isRetryableClass(errorClass) && recorded !== "retry-exhausted" ? "retry-wait" : "invalid", lease.intents, recorded);
+      record(key, isRetryableClass(errorClass) && recorded !== "retry-exhausted" ? "retry-wait" : "invalid", lease.intents, recorded, detail);
       return;
     }
     if (built.commits.length < lease.intents.length) {
@@ -318,7 +327,7 @@ export async function runDeliverySlice(options: DeliverySliceOptions): Promise<D
         expectedHead: lease.expectedHead,
         intendedHead: last,
         objects: built.commits.flatMap((commit) => commit.objects),
-        signal: signal(),
+        signal: signal(lease.expiresAt),
       });
     } catch {
       outcome = { kind: "uncertain", reason: "network" };

@@ -11,6 +11,30 @@ import type {
 export const ZERO_OBJECT_ID: GitObjectId = "0000000000000000000000000000000000000000";
 const OBJECT_ID = /^[0-9a-f]{40}$/;
 const AGENT = "agent=zudo-artifacts-store/0.1";
+/** Upper bound of an advertisement or report body; a larger answer is treated as malformed. */
+const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
+/** Reads at most `limit` bytes of a body; returns null when it is longer. */
+async function readCapped(response: Response, limit = MAX_RESPONSE_BYTES): Promise<Uint8Array | null> {
+  if (!response.body) return new Uint8Array();
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > limit) { await reader.cancel().catch(() => {}); return null; }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
+  return out;
+}
+
+/** After the pack was sent, these statuses do not prove the server will not still apply it. */
+const AMBIGUOUS_STATUS = (status: number) => status === 408 || status >= 500;
 
 export interface RefAdvertisement {
   refs: Map<string, GitObjectId>;
@@ -157,9 +181,12 @@ export function createSmartHttpTransport(options: SmartHttpTransportOptions = {}
     const response = await fetchImpl(endpoint(repository, "info/refs?service=git-receive-pack"), {
       method: "GET",
       headers: headers(credential),
+      // A redirect would carry the bearer token elsewhere; it is refused, never followed.
+      redirect: "manual",
       signal: deadline(signal),
     });
-    const body = new Uint8Array(await response.arrayBuffer());
+    const body = await readCapped(response);
+    if (body === null) throw new HttpFailure(response.status, "response-too-large");
     if (response.status !== 200) throw new HttpFailure(response.status, new TextDecoder().decode(body.subarray(0, 4096)));
     return parseRefAdvertisement(body, "git-receive-pack");
   }
@@ -184,7 +211,7 @@ export function createSmartHttpTransport(options: SmartHttpTransportOptions = {}
    * After the remote said no (or said something ambiguous), read the head
    * again. Only an unchanged head proves the push had no effect.
    */
-  async function settle(request: PushRequest, evidence: { status?: number; text: string }): Promise<PushOutcome> {
+  async function settle(request: PushRequest, evidence: { status?: number; text: string }, ambiguous = false): Promise<PushOutcome> {
     let observed: RemoteHeadObservation;
     try {
       observed = observeAdvertisement(await advertise(request.repository, request.credential, request.signal));
@@ -193,6 +220,8 @@ export function createSmartHttpTransport(options: SmartHttpTransportOptions = {}
     }
     if (observed.head === request.intendedHead) return { kind: "accepted", head: request.intendedHead };
     if (observed.head !== request.expectedHead) return { kind: "rejected-stale", remoteHead: observed.head };
+    // An unchanged head right after a gateway error does not prove the update will not still land.
+    if (ambiguous) return { kind: "uncertain", reason: "malformed-response" };
     return { kind: "refused", refusal: classifyRefusal(evidence, patterns), gitEffect: "none" };
   }
 
@@ -216,9 +245,12 @@ export function createSmartHttpTransport(options: SmartHttpTransportOptions = {}
           accept: "application/x-git-receive-pack-result",
         }),
         body,
+        redirect: "manual",
         signal: timeout,
       });
-      return { kind: "response", status: response.status, body: new Uint8Array(await response.arrayBuffer()), sideBand };
+      const bytes = await readCapped(response);
+      if (bytes === null) return { kind: "lost", reason: "network" };
+      return { kind: "response", status: response.status, body: bytes, sideBand };
     } catch {
       return { kind: "lost", reason: timeout.aborted ? "timeout" : "network" };
     }
@@ -246,7 +278,7 @@ export function createSmartHttpTransport(options: SmartHttpTransportOptions = {}
     const result = await send(request.repository, request.credential, [command], advertisement.capabilities, pack.chunks, request.signal);
     if (result.kind === "lost") return { kind: "uncertain", reason: result.reason };
     const text = new TextDecoder().decode(result.body.subarray(0, 8192));
-    if (result.status !== 200) return settle(request, { status: result.status, text });
+    if (result.status !== 200) return settle(request, { status: result.status, text }, AMBIGUOUS_STATUS(result.status));
     let report: ReceivePackReport;
     try {
       report = parseReceivePackResult(result.body, result.sideBand);
