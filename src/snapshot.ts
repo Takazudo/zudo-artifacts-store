@@ -57,7 +57,11 @@ export interface SnapshotByteSource {
   read(file: SnapshotFile): Promise<Uint8Array>;
 }
 
-/** Opens asset bytes; `null` means the object is missing. Callers verify size and hash. */
+/**
+ * Opens asset bytes; `null` means the object is missing. Applications bind
+ * the reader to an authorized scope before handing it over: it receives the
+ * manifest entry, never a raw storage key. The package verifies size and hash.
+ */
 export interface AssetByteSource {
   open(asset: AssetEntry): Promise<ReadableStream<Uint8Array> | null>;
 }
