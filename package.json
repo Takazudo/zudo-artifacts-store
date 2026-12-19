@@ -1,6 +1,6 @@
 {
   "name": "@takazudo/zudo-artifacts-store",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": false,
   "description": "Git-backed checkpoint delivery, asset manifests and portable exports for Cloudflare Artifacts.",
   "license": "MIT",

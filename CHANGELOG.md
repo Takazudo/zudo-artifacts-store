@@ -8,6 +8,8 @@ minor release may contain breaking changes; they are always listed under
 
 ## Unreleased
 
+## 0.1.0 (2026-12-19)
+
 ### Added
 
 - Package scaffold with three entries: the Worker-safe default entry, `./node`
@@ -58,20 +60,12 @@ minor release may contain breaking changes; they are always listed under
 - A conformance case that an expired unsent lease consumes an attempt and
   `release` does not.
 
-### Changed
-
-### Deprecated
-
-### Removed
-
 ### Fixed
 
 - `createMemoryGitRemote().fetch` accepts a `Request` object, including one
   built by another realm such as a Workers runtime simulator.
 - The architecture contract states that `release` does not consume an attempt,
   matching the reference store.
-
-### Security
 
 ### Breaking
 
