@@ -131,7 +131,7 @@ export function portableSegment(name: string, budget = DEFAULT_DELIVERY_BUDGET):
     base = `${base}_`;
   }
   base = Array.from(base, (char) => /[%<>:"|?*\\/\u0000-\u001f\u007f]/u.test(char) ? percent(char) : char).join("");
-  extension = extension.replace(/[ .]$/u, (char) => percent(char));
+  // An extension ends in [A-Za-z0-9], so only an extensionless base can end in a dot or space.
   if (extension === "") base = base.replace(/[ .]$/u, (char) => percent(char));
   const first = base.split(".")[0]!;
   if (DEVICE_BASE.test(first)) base = `${first}_${base.slice(first.length)}`;
@@ -176,6 +176,9 @@ export function allocatePortablePaths(group: SiblingGroup, previous: PathAssignm
       && !prior.path.slice(prefix.length).includes("/") && checkPortablePath(prior.path, budget).ok;
     (sticky ? kept : fresh).push(entry);
   }
+  const byKey = (a: PathAllocationEntry, b: PathAllocationEntry) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  // Key order makes the result independent of caller order even when `previous` itself collides.
+  kept.sort(byKey);
   for (const entry of kept) {
     const path = previous.get(entry.key)!.path;
     const collision = pathCollisionKey(path);
@@ -183,7 +186,7 @@ export function allocatePortablePaths(group: SiblingGroup, previous: PathAssignm
     taken.add(collision);
     result.set(entry.key, { logicalPath: entry.logicalPath, path });
   }
-  fresh.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  fresh.sort(byKey);
   for (const entry of fresh) {
     const name = entry.logicalPath.slice(entry.logicalPath.lastIndexOf("/") + 1);
     const segment = portableSegment(name, budget);

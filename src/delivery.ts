@@ -230,11 +230,16 @@ export interface DeliveryStore {
   fail(lease: DeliveryLease, errorClass: ArtifactsErrorClass, retryAt: number | null): Promise<boolean>;
   /** Repositories with claimable work at `now`, oldest first. */
   due(now: number, limit: number): Promise<string[]>;
-  /** Repositories whose front jobs are `unknown`, including dispatched leases expired by `now`. */
+  /**
+   * Repositories whose front jobs are `unknown`, including dispatched leases
+   * expired by `now`, oldest front job first. Each entry is the maximal
+   * leading run of `unknown` jobs.
+   */
   needsReconciliation(now: number, limit: number): Promise<UnknownDelivery[]>;
   /**
-   * Applies a verdict to exactly the unknown intents of `unknown`, guarded on
-   * their operation ids and the stored head still equal to
+   * Applies a verdict to exactly the unknown intents of `unknown`, which must
+   * be the front of the repository's outstanding queue, guarded on their
+   * operation ids, that front position, and the stored head still equal to
    * `unknown.expectedHead`. `present` stores the receipts and moves the head
    * to the last receipt's commit.
    */
