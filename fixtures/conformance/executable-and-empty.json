@@ -1,0 +1,31 @@
+{
+  "name": "executable-and-empty",
+  "description": "An executable file, an empty file and an empty executable",
+  "files": [
+    {
+      "path": "bin/run.sh",
+      "mode": "100755",
+      "utf8": "#!/bin/sh\necho ok\n"
+    },
+    {
+      "path": "empty.txt",
+      "mode": "100644",
+      "utf8": ""
+    },
+    {
+      "path": "bin/empty.sh",
+      "mode": "100755",
+      "utf8": ""
+    }
+  ],
+  "assets": [],
+  "expected": {
+    "root": "12d6985dfc9d65a02413eb39e89ae07a2d58eff5",
+    "blobs": {
+      "bin/run.sh": "e37f89b3b76e73e0d000552c897006f0b8ba1b76",
+      "empty.txt": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "bin/empty.sh": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      ".zudo-artifacts/assets.json": "d97ed3a9816eedcbc5b0d1ab5da94109b5b92b99"
+    }
+  }
+}
