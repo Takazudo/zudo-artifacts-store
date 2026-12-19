@@ -244,6 +244,9 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
 - `canonicalJson`, `canonicalDigest`, `sha256Hex` *(scaffolded)*: an application
   hashes its snapshot before its database batch; delivery re-hashes the stored
   rows and refuses a mismatch as an integrity error.
+- `snapshotManifestDigest(manifest)` *(implemented)*: the `snapshotDigest` of
+  an intent, `canonicalDigest` of a `SnapshotManifestV1` without a cast to
+  `JsonValue`. Optional properties are omitted, never set to `undefined`.
 - `materializeTree(manifest, source, { budget? })` *(implemented)*: returns
   `{ root, objects, entries }`: the root tree id, every blob and tree object
   (deduplicated, children before parents) and every path with its mode and id.
@@ -328,7 +331,7 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
   application trailers, both chosen by the application.
 - `SnapshotLoader` *(scaffolded)*: `load(intent) → { manifest, files }` reads the
   snapshot captured under `snapshotRef`, never current state. The runner
-  checks `canonicalDigest(manifest) === intent.snapshotDigest` and each file's
+  checks `snapshotManifestDigest(manifest) === intent.snapshotDigest` and each file's
   SHA-256 against the manifest, and fails the job as `integrity` on mismatch.
 - `DestinationResolver` *(scaffolded)*: maps a repository key and generation
   to a `RepositoryIdentity` and a short-lived write credential, or `null` when
@@ -399,9 +402,15 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
   cases every application `DeliveryStore` must pass, including `release`,
   attempts, lease expiry, reconciliation guards and operator retry. Run them
   with `for (const c of deliveryStoreConformance(make)) it(c.name, c.run)`.
+  The suite never creates repository rows: the harness's `enqueue` stands in
+  for the capture transaction and creates whatever a new repository key needs
+  (`conformance-a`, `conformance-b`) before inserting the job. Generations may
+  start at any value; set `destinationGeneration` on the harness (default 0)
+  and every intent carries it.
 - `createMemoryGitRemote(options)` *(implemented)*: an in-memory smart HTTP
-  receive-pack server exposed as a `fetch`. It verifies the pack trailer,
-  every object id, connectivity from the new head, the expected old value and
+  receive-pack server exposed as a `fetch` that takes a URL or a `Request`
+  (also one from another realm). It verifies the pack trailer, every object
+  id, connectivity from the new head, the expected old value and
   fast-forward, and it scripts faults: `capacity-repository`,
   `capacity-account`, `drop-response` (applied, response lost),
   `truncate-response`, `move-head`, `server-error`, `refuse-text`. Tokens
@@ -469,14 +478,18 @@ refusals (`transient`, `credential-expired`, and unrecognised refusal text)
 wait with `retryAt(attempt, now)`; from `maxAttempts` (default 8) on they are
 recorded as `retry-exhausted`, a terminal class shown as `delivery-failed`,
 so a real capacity refusal with undocumented wording can never retry silently
-forever.
+forever. A claim whose lease expired before dispatch counts as an attempt.
+`release` does not: it gives back the claim of every intent it returns to
+`queued` (the reference store decrements their count), because the runner
+releases only for reasons that say nothing about the remote. The conformance
+suite checks both.
 
 ### States
 
 ```text
 queued ──claim──▶ leased ──dispatch──▶ dispatched ──acknowledged──▶ delivered
   ▲                 │                     │
-  │       lease-expired (nothing sent)    ├─ lease-expired / outcome-unknown ─▶ unknown
+  │ released / lease-expired (unsent)     ├─ lease-expired / outcome-unknown ─▶ unknown
   └─────────────────┘                     │                                      │
                                           └─ refused ─▶ retry-wait │ conflict │  ├─ reconciled-present ─▶ delivered
                                                         repository-capacity │    ├─ reconciled-absent ──▶ retry-wait

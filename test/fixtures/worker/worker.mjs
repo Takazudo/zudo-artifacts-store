@@ -1,6 +1,6 @@
 // Worker consumer fixture: imports only the built default and testing entries, as a Worker application would.
 import {
-  canonicalDigest, createBindingObjectReader, createSmartHttpTransport, ensureRepository, issueToken, runDeliverySlice, sha256Hex,
+  createBindingObjectReader, createSmartHttpTransport, ensureRepository, issueToken, runDeliverySlice, sha256Hex, snapshotManifestDigest,
 } from "../../../dist/index.js";
 import { createMemoryDeliveryStore, faultInjectingTransport } from "../../../dist/testing/index.js";
 
@@ -19,7 +19,7 @@ async function capture(files) {
     schema: "zudo-artifacts-store/snapshot", version: 1, files: entries,
     assets: { schema: "zudo-artifacts-store/asset-manifest", version: 1, assets: [{ id: "asset-1", path: "assets/図.png", byteLength: 3, sha256: await sha256Hex(new Uint8Array([1, 2, 3])), mediaType: "image/png" }] },
   };
-  return { manifest, bytes, digest: await canonicalDigest(manifest) };
+  return { manifest, bytes, digest: await snapshotManifestDigest(manifest) };
 }
 
 async function scenario(env, name) {

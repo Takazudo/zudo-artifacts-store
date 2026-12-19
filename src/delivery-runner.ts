@@ -1,4 +1,4 @@
-import { canonicalDigest } from "./canonical.js";
+import { snapshotManifestDigest } from "./canonical.js";
 import type {
   DeliveryIntent, DeliveryLease, DeliveryReceipt, DeliverySliceOptions, DestinationResolver, ReconciliationVerdict, UnknownDelivery,
 } from "./delivery.js";
@@ -10,7 +10,7 @@ import { ARTIFACTS_PROVIDER_LIMITS, DEFAULT_DELIVERY_BUDGET, type DeliveryBudget
 import type { RemoteObjectReader } from "./repository-binding.js";
 import type { RepositoryIdentity } from "./repository.js";
 import { materializeTree, type MaterializedTree } from "./snapshot-tree.js";
-import type { GitObjectId, JsonValue } from "./snapshot.js";
+import type { GitObjectId } from "./snapshot.js";
 import type { EncodedGitObject, PushOutcome, RefusalClass, TransportCredential } from "./transport.js";
 
 export type DeliverySliceAction =
@@ -191,7 +191,7 @@ export async function runDeliverySlice(options: DeliverySliceOptions): Promise<D
       let commit: EncodedGitObject;
       try {
         const { manifest, files } = await snapshots.load(intent);
-        if (await canonicalDigest(manifest as unknown as JsonValue) !== intent.snapshotDigest) {
+        if (await snapshotManifestDigest(manifest) !== intent.snapshotDigest) {
           throw new ArtifactsStoreError("integrity", "snapshot-digest-mismatch");
         }
         tree = await materializeTree(manifest, files, { budget });
