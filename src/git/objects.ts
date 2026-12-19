@@ -42,13 +42,31 @@ export function compareTreeEntries(a: GitTreeEntry, b: GitTreeEntry): number {
 const TREE_MODES = new Set(["100644", "100755", "40000"]);
 const OBJECT_ID = /^[a-f0-9]{40}$/u;
 
+// Code points HFS+ ignores when comparing names (Git's is_hfs_dotgit list).
+const HFS_IGNORABLE = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/gu;
+// NTFS: ".git" or its 8.3 short name "git~1", then only spaces or dots, optionally an ADS ":stream".
+const NTFS_DOTGIT = /^(?:\.git|git~1)[ .]*(?::.*)?$/u;
+
 /**
- * Refuses names `git fsck --strict` rejects (empty, `.`, `..`, `.git` in any
- * case, `/`, NUL) and names that are not well-formed Unicode, which
+ * True for any name that some filesystem resolves to `.git`, mirroring Git's
+ * `is_hfs_dotgit` and `is_ntfs_dotgit` (which `git fsck --strict` reports as
+ * hasDotgit). Backslash-separated parts are checked too, as Windows reads them
+ * as directory separators.
+ */
+export function isGitDirectoryAlias(name: string): boolean {
+  return name.split("\\").some((part) => {
+    const lower = part.toLowerCase();
+    return lower.replace(HFS_IGNORABLE, "") === ".git" || NTFS_DOTGIT.test(lower);
+  });
+}
+
+/**
+ * Refuses names `git fsck --strict` rejects (empty, `.`, `..`, any alias of `.git`,
+ * `/`, NUL) and names that are not well-formed Unicode, which
  * `TextEncoder` would otherwise silently rewrite.
  */
 function checkEntryName(name: string): void {
-  if (typeof name !== "string" || name.length === 0 || name === "." || name === ".." || name.toLowerCase() === ".git"
+  if (typeof name !== "string" || name.length === 0 || name === "." || name === ".." || isGitDirectoryAlias(name)
     || name.includes("/") || name.includes("\0") || !name.isWellFormed()) {
     throw new TypeError("invalid-tree-entry-name");
   }

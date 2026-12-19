@@ -1,3 +1,4 @@
+import { isGitDirectoryAlias } from "./git/objects.js";
 import { DEFAULT_DELIVERY_BUDGET } from "./limits.js";
 
 export type PathProblem =
@@ -39,7 +40,7 @@ export function checkPortablePath(path: unknown, budget = DEFAULT_DELIVERY_BUDGE
   for (const segment of path.split("/")) {
     if (segment.length === 0) return { ok: false, problem: "empty-segment" };
     if (segment === "." || segment === "..") return { ok: false, problem: "dot-segment" };
-    if (GIT_RESERVED.has(segment.toLowerCase()) || /^git~\d+$/iu.test(segment)) {
+    if (GIT_RESERVED.has(segment.toLowerCase()) || /^git~\d+$/iu.test(segment) || isGitDirectoryAlias(segment)) {
       return { ok: false, problem: "reserved-git-name" };
     }
     if (CONTROL.test(segment)) return { ok: false, problem: "control-character" };

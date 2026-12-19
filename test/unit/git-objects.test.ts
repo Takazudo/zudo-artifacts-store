@@ -66,7 +66,33 @@ describe("Git object encoding matches real Git", () => {
     expect(() => git(["fsck", "--strict", "--no-dangling"])).not.toThrow();
   });
 
-  it.each([".", "..", ".git", ".GIT", "", "a/b", "nul\0", "\ud800x"])("refuses the entry name %j", (name) => {
+  const fsckVerdict = (name: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "zas-fsck-"));
+    const run = (args: string[], input?: string) => execFileSync("git", args, {
+      cwd: dir, input, env: {
+        ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.invalid",
+      },
+    }).toString().trim();
+    try {
+      run(["init", "--bare", "--quiet", "."]);
+      const blob = run(["hash-object", "-w", "--stdin"], "x");
+      const tree = run(["mktree"], `100644 blob ${blob}\t${name}\n`);
+      run(["update-ref", "refs/heads/main", run(["commit-tree", tree, "-m", "x"])]);
+      try { run(["fsck", "--strict", "--no-dangling"]); return "accepted"; } catch { return "rejected"; }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  };
+
+  it.each([
+    ".git ", ".git.", ".GIT..", "git~1", "GIT~1", "git~1.", ".g\u200cit", "\ufeff.git", ".gi\u200dt", ".git:x",
+    "git~2", ".gitx", "x.git", ".git~1", "git~1x", "git~10", "ok.md", "ページ.md",
+  ])("agrees with git fsck --strict about %j", (name) => {
+    let ours: string;
+    try { encodeTree([{ name, mode: "100644", id: EMPTY_TREE_ID }]); ours = "accepted"; } catch { ours = "rejected"; }
+    expect(ours).toBe(fsckVerdict(name));
+  });
+
+  it.each([".", "..", ".git", ".GIT", "", "a/b", "nul\0", "\ud800x", "a\\.git"])("refuses the entry name %j", (name) => {
     expect(() => encodeTree([{ name, mode: "100644", id: EMPTY_TREE_ID }])).toThrow();
   });
 
