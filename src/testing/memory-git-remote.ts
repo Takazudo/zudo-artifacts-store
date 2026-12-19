@@ -65,12 +65,6 @@ export interface MemoryGitRemoteOptions {
 }
 
 /**
- * An in-memory Git smart HTTP server (receive-pack, protocol v1) for tests.
- * It checks every pack fully: trailer, object ids, connectivity from the new
- * head, and the expected old value of each ref, and it never accepts a
- * non-fast-forward update of the branch.
- */
-/**
  * A `Request` built by another realm or another copy of the Fetch API (for
  * example a Workers runtime simulator handing a `Request` to a test `fetch`)
  * fails this realm's `Request` brand check, so it is copied field by field.
@@ -101,6 +95,12 @@ async function toRequest(input: RequestInfo | URL, init?: RequestInit): Promise<
   return new Request(foreign.url, { method, headers, body: body as BodyInit | null });
 }
 
+/**
+ * An in-memory Git smart HTTP server (receive-pack, protocol v1) for tests.
+ * It checks every pack fully: trailer, object ids, connectivity from the new
+ * head, and the expected old value of each ref, and it never accepts a
+ * non-fast-forward update of the branch.
+ */
 export function createMemoryGitRemote(options: MemoryGitRemoteOptions = {}): MemoryGitRemote {
   const origin = (options.origin ?? "https://artifacts.memory.invalid").replace(/\/+$/, "");
   const now = options.now ?? Date.now;
@@ -281,6 +281,7 @@ export function createMemoryGitRemote(options: MemoryGitRemoteOptions = {}): Mem
   const handler = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const signal = init?.signal ?? (isRequestLike(input) ? input.signal : undefined) ?? null;
     // Like a real fetch, an aborted request fails before it reaches the server.
+    // The signal is checked only here: an abort during handling is not observed.
     if (signal?.aborted) throw signal.reason ?? new DOMException("aborted", "AbortError");
     const request = await toRequest(input, init);
     const url = new URL(request.url);
