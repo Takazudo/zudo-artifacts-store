@@ -1,0 +1,204 @@
+name: Release
+run-name: Release ${{ inputs.mode }} ${{ inputs.version }} at ${{ inputs.revision }}${{ inputs.request != '' && format(' [{0}]', inputs.request) || '' }}
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: dry-run rehearses and keeps evidence; publish ships a rehearsed archive
+        type: choice
+        options: [dry-run, publish]
+        default: dry-run
+        required: true
+      revision:
+        description: Full SHA of the current main
+        required: true
+        type: string
+      version:
+        description: Exact package.json version at that revision
+        required: true
+        type: string
+      rehearsal:
+        description: Successful dry-run run ID (publish only)
+        type: string
+        default: ""
+      digest:
+        description: Rehearsed package.tgz SHA-256 (publish only)
+        type: string
+        default: ""
+      request:
+        description: Optional request ID so the release script can find this run
+        type: string
+        default: ""
+permissions: {}
+concurrency:
+  group: zudo-artifacts-store-release
+  cancel-in-progress: false
+env:
+  REVISION: ${{ inputs.revision }}
+  VERSION: ${{ inputs.version }}
+  MODE: ${{ inputs.mode }}
+  REHEARSAL: ${{ inputs.rehearsal }}
+  APPROVED: ${{ inputs.digest }}
+jobs:
+  prepare:
+    if: github.repository == 'Takazudo/zudo-artifacts-store' && github.ref == 'refs/heads/main' && github.ref_protected && github.sha == inputs.revision && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      digest: ${{ steps.rehearse.outputs.digest }}
+      evidence: ${{ steps.rehearse.outputs.evidence }}
+      ci: ${{ steps.target.outputs.ci }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Check target, current main, CI and registry
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/gate.mjs target
+      - name: Check the rehearsal run
+        if: inputs.mode == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/gate.mjs rehearsal
+      - name: Download the rehearsed archive
+        if: inputs.mode == 'publish'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.rehearsal }}
+          name: release-${{ inputs.rehearsal }}-1
+          path: ${{ runner.temp }}/approved
+          digest-mismatch: error
+      - name: Check the rehearsal evidence
+        if: inputs.mode == 'publish'
+        env:
+          APPROVED_DIR: ${{ runner.temp }}/approved
+          CI_RUN: ${{ steps.target.outputs.ci }}
+        run: node scripts/release/gate.mjs approved
+      - run: bash scripts/release/setup-toolchain.sh
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm test:boundary
+      - run: pnpm build
+      - run: pnpm pack:check
+      - name: Pack and test the archive in fresh consumers
+        id: rehearse
+        env:
+          CI_RUN: ${{ steps.target.outputs.ci }}
+        run: node scripts/release/rehearse.mjs --out "$RUNNER_TEMP/candidate"
+      - name: Require the rebuilt bytes to equal the rehearsed archive
+        if: inputs.mode == 'publish'
+        run: |
+          cmp "$RUNNER_TEMP/approved/package.tgz" "$RUNNER_TEMP/candidate/package.tgz"
+          echo "$APPROVED  $RUNNER_TEMP/candidate/package.tgz" | sha256sum --check
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/candidate
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: prepare
+    if: >-
+      inputs.mode == 'publish' && github.repository == 'Takazudo/zudo-artifacts-store' &&
+      github.ref == 'refs/heads/main' && github.ref_protected && github.sha == inputs.revision &&
+      github.run_attempt == '1' && inputs.digest != '' && needs.prepare.outputs.digest == inputs.digest &&
+      needs.prepare.outputs.artifact != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npm-release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CI_RUN: ${{ needs.prepare.outputs.ci }}
+      EVIDENCE_HASH: ${{ needs.prepare.outputs.evidence }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
+          path: ${{ runner.temp }}/candidate
+          merge-multiple: true
+          digest-mismatch: error
+      - run: bash scripts/release/setup-toolchain.sh --npm-only
+      - name: Recheck main, evidence and registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_DIR: ${{ runner.temp }}/candidate
+        run: node scripts/release/gate.mjs submission
+      - name: Publish the exact archive once through npm OIDC
+        working-directory: ${{ runner.temp }}/candidate
+        run: |
+          test -n "$ACTIONS_ID_TOKEN_REQUEST_URL" && test -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN"
+          test -z "${NPM_TOKEN:-}${NODE_AUTH_TOKEN:-}"
+          test ! -f "$HOME/.npmrc" && test ! -f .npmrc
+          echo "$APPROVED  package.tgz" | sha256sum --check
+          for key in $(compgen -e); do
+            case "${key,,}" in npm_config_*|node_options|node_path) unset "$key" ;; esac
+          done
+          npm publish ./package.tgz --tag latest --access public --provenance --ignore-scripts \
+            --fetch-retries=0 --registry=https://registry.npmjs.org \
+            --userconfig="$(mktemp)" --globalconfig="$(mktemp)"
+
+  verify:
+    needs: [prepare, publish]
+    # Runs after a failed or cancelled publish too: neither proves that nothing was published.
+    if: >-
+      always() && inputs.mode == 'publish' && needs.prepare.result == 'success' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'failure' || needs.publish.result == 'cancelled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
+          path: ${{ runner.temp }}/candidate
+          merge-multiple: true
+          digest-mismatch: error
+      - run: bash scripts/release/setup-toolchain.sh
+      - name: Read back version, latest, integrity and provenance
+        env:
+          CANDIDATE_DIR: ${{ runner.temp }}/candidate
+        run: node scripts/release/gate.mjs registry-after
+      - run: pnpm install --frozen-lockfile
+      - name: Install from the public registry into fresh consumers
+        run: node scripts/release/consumer-smoke.mjs --registry "$VERSION" --tarball "$RUNNER_TEMP/candidate/package.tgz" --out "$RUNNER_TEMP/public/consumer-report.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: public-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/public
+          if-no-files-found: ignore
+          retention-days: 30
