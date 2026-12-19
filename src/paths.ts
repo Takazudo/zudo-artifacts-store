@@ -1,5 +1,5 @@
 import { isGitDirectoryAlias } from "./git/objects.js";
-import { DEFAULT_DELIVERY_BUDGET } from "./limits.js";
+import { DEFAULT_DELIVERY_BUDGET, type DeliveryBudget } from "./limits.js";
 
 export type PathProblem =
   | "not-a-string"
@@ -30,7 +30,7 @@ const GIT_RESERVED = new Set([".git", ".gitmodules", ".gitattributes", ".gitigno
  * the function rejects rather than normalizes, so a stored path and its
  * committed tree entry can never silently differ.
  */
-export function checkPortablePath(path: unknown, budget = DEFAULT_DELIVERY_BUDGET): PathCheck {
+export function checkPortablePath(path: unknown, budget: DeliveryBudget = DEFAULT_DELIVERY_BUDGET): PathCheck {
   if (typeof path !== "string") return { ok: false, problem: "not-a-string" };
   if (path.length === 0) return { ok: false, problem: "empty" };
   if (!path.isWellFormed()) return { ok: false, problem: "ill-formed-unicode" };
@@ -124,7 +124,7 @@ function fitBytes(base: string, budgetBytes: number): string {
  * with `_`, and the extension (such as `.md`) is preserved. Input must be NFC
  * and well-formed; an empty name is rejected.
  */
-export function portableSegment(name: string, budget = DEFAULT_DELIVERY_BUDGET): string {
+export function portableSegment(name: string, budget: DeliveryBudget = DEFAULT_DELIVERY_BUDGET): string {
   if (name.length === 0 || !name.isWellFormed() || name.normalize("NFC") !== name) throw new TypeError("invalid-segment-name");
   if (name === "." || name === "..") return percent(name);
   let [base, extension] = splitExtension(name);
@@ -158,7 +158,7 @@ export function portableSegment(name: string, budget = DEFAULT_DELIVERY_BUDGET):
  * Throws on duplicate keys, entries with different logical parents, or an
  * unportable `parentPath`.
  */
-export function allocatePortablePaths(group: SiblingGroup, previous: PathAssignments, budget = DEFAULT_DELIVERY_BUDGET): Map<string, CommittedPathAssignment> {
+export function allocatePortablePaths(group: SiblingGroup, previous: PathAssignments, budget: DeliveryBudget = DEFAULT_DELIVERY_BUDGET): Map<string, CommittedPathAssignment> {
   const { parentPath, entries } = group;
   if (parentPath !== "" && !checkPortablePath(parentPath, budget).ok) throw new TypeError("invalid-parent-path");
   const prefix = parentPath === "" ? "" : `${parentPath}/`;

@@ -1,0 +1,15 @@
+{
+  "name": "reject-backslash",
+  "description": "Rejected by the path policy before any byte is read",
+  "files": [
+    {
+      "path": "a\\b.md",
+      "mode": "100644",
+      "utf8": "x"
+    }
+  ],
+  "assets": [],
+  "expected": {
+    "error": "invalid-input"
+  }
+}
