@@ -1,4 +1,4 @@
-import type { JsonValue, Sha256Hex } from "./snapshot.js";
+import type { JsonValue, Sha256Hex, SnapshotManifestV1 } from "./snapshot.js";
 
 /**
  * Canonical JSON: object keys sorted by UTF-16 code unit, no whitespace,
@@ -33,4 +33,13 @@ export async function sha256Hex(bytes: Uint8Array | string): Promise<Sha256Hex> 
 /** Worker-safe digest of a canonical JSON value, for capture-time integrity. */
 export function canonicalDigest(value: JsonValue): Promise<Sha256Hex> {
   return sha256Hex(canonicalJson(value));
+}
+
+/**
+ * The `snapshotDigest` of a delivery intent: `canonicalDigest` of the captured
+ * manifest, typed so callers need no cast to `JsonValue`. Optional properties
+ * must be omitted, not set to `undefined`.
+ */
+export function snapshotManifestDigest(manifest: SnapshotManifestV1): Promise<Sha256Hex> {
+  return canonicalDigest(manifest as unknown as JsonValue);
 }

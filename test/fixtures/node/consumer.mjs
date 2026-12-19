@@ -1,5 +1,5 @@
 // Node consumer fixture: imports only the built default and ./node entries.
-import { canonicalDigest, createSmartHttpTransport, runDeliverySlice, sha256Hex } from "../../../dist/index.js";
+import { createSmartHttpTransport, runDeliverySlice, sha256Hex, snapshotManifestDigest } from "../../../dist/index.js";
 import { createNativeGitTransport } from "../../../dist/node/index.js";
 import { createMemoryDeliveryStore } from "../../../dist/testing/index.js";
 
@@ -28,7 +28,7 @@ async function deliver(transport, remote, name) {
     captured.set(`snap-${index}`, { manifest, bytes });
     store.enqueue({
       operationId: `op-${index}`, repositoryKey: name, destinationGeneration: 0, sequence: index + 1, ownershipScope: "scope", aggregateId: name,
-      sourceRevision: `rev-${index}`, snapshotRef: `snap-${index}`, snapshotDigest: await canonicalDigest(manifest), author: signature,
+      sourceRevision: `rev-${index}`, snapshotRef: `snap-${index}`, snapshotDigest: await snapshotManifestDigest(manifest), author: signature,
       committer: signature, message: `Checkpoint ${index + 1}`, trailers: [],
     });
   }

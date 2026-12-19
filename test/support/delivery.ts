@@ -1,9 +1,9 @@
-import { canonicalDigest, sha256Hex } from "../../src/canonical.js";
+import { sha256Hex, snapshotManifestDigest } from "../../src/canonical.js";
 import type { DeliveryIntent, DeliverySliceOptions, DestinationResolver, SnapshotLoader } from "../../src/delivery.js";
 import { runDeliverySlice } from "../../src/delivery-runner.js";
 import type { RepositoryIdentity } from "../../src/repository.js";
 import { createSmartHttpTransport } from "../../src/smart-http.js";
-import type { JsonValue, SnapshotByteSource, SnapshotManifestV1 } from "../../src/snapshot.js";
+import type { SnapshotByteSource, SnapshotManifestV1 } from "../../src/snapshot.js";
 import type { GitTransport, TransportCredential } from "../../src/transport.js";
 import {
   createMemoryDeliveryStore, createMemoryGitRemote, faultInjectingTransport,
@@ -33,7 +33,7 @@ export async function captureSnapshot(files: Record<string, string | Uint8Array>
     files: entries,
     assets: { schema: "zudo-artifacts-store/asset-manifest", version: 1, assets: [] },
   };
-  return { manifest, bytes, digest: await canonicalDigest(manifest as unknown as JsonValue) };
+  return { manifest, bytes, digest: await snapshotManifestDigest(manifest) };
 }
 
 /** A test clock in milliseconds. */

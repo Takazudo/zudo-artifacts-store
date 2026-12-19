@@ -50,6 +50,13 @@ minor release may contain breaking changes; they are always listed under
   `faultInjectingTransport`, `faultInjectingStore` and
   `deliveryStoreConformance`.
 - Commit-chain conformance fixtures checked against real Git.
+- `snapshotManifestDigest(manifest)`: the intent's `snapshotDigest` from a
+  `SnapshotManifestV1` without a cast to `JsonValue`.
+- `DeliveryStoreUnderTest.destinationGeneration`: the conformance suite runs
+  at any starting destination generation (default 0) and documents that the
+  harness's `enqueue` creates the repository rows.
+- A conformance case that an expired unsent lease consumes an attempt and
+  `release` does not.
 
 ### Changed
 
@@ -58,6 +65,11 @@ minor release may contain breaking changes; they are always listed under
 ### Removed
 
 ### Fixed
+
+- `createMemoryGitRemote().fetch` accepts a `Request` object, including one
+  built by another realm such as a Workers runtime simulator.
+- The architecture contract states that `release` does not consume an attempt,
+  matching the reference store.
 
 ### Security
 

@@ -70,6 +70,37 @@ export interface MemoryGitRemoteOptions {
  * head, and the expected old value of each ref, and it never accepts a
  * non-fast-forward update of the branch.
  */
+/**
+ * A `Request` built by another realm or another copy of the Fetch API (for
+ * example a Workers runtime simulator handing a `Request` to a test `fetch`)
+ * fails this realm's `Request` brand check, so it is copied field by field.
+ */
+interface RequestLike {
+  url: string;
+  method: string;
+  headers: { forEach(callback: (value: string, key: string) => void): void };
+  signal?: AbortSignal | null;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+function isRequestLike(input: unknown): input is RequestLike {
+  return typeof input === "object" && input !== null && !(input instanceof URL)
+    && typeof (input as RequestLike).url === "string" && typeof (input as RequestLike).method === "string";
+}
+
+async function toRequest(input: RequestInfo | URL, init?: RequestInit): Promise<Request> {
+  const { signal: _signal, ...rest } = init ?? {};
+  if (input instanceof Request || !isRequestLike(input)) return new Request(input, rest);
+  const foreign: RequestLike = input;
+  const method = init?.method ?? foreign.method;
+  const headers = new Headers();
+  foreign.headers.forEach((value, key) => headers.append(key, value));
+  if (init?.headers) new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+  const body = init?.body !== undefined ? init.body
+    : method === "GET" || method === "HEAD" ? null : new Uint8Array(await foreign.arrayBuffer());
+  return new Request(foreign.url, { method, headers, body: body as BodyInit | null });
+}
+
 export function createMemoryGitRemote(options: MemoryGitRemoteOptions = {}): MemoryGitRemote {
   const origin = (options.origin ?? "https://artifacts.memory.invalid").replace(/\/+$/, "");
   const now = options.now ?? Date.now;
@@ -248,9 +279,10 @@ export function createMemoryGitRemote(options: MemoryGitRemoteOptions = {}): Mem
   }
 
   const handler = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const request = new Request(input, init);
+    const signal = init?.signal ?? (isRequestLike(input) ? input.signal : undefined) ?? null;
     // Like a real fetch, an aborted request fails before it reaches the server.
-    if (request.signal.aborted) throw request.signal.reason ?? new DOMException("aborted", "AbortError");
+    if (signal?.aborted) throw signal.reason ?? new DOMException("aborted", "AbortError");
+    const request = await toRequest(input, init);
     const url = new URL(request.url);
     const match = /^\/git\/([^/]+)\/([^/]+)\.git\/(info\/refs|git-receive-pack|git-upload-pack)$/.exec(url.pathname);
     if (!url.href.startsWith(origin) || !match) return text(404, "not found");

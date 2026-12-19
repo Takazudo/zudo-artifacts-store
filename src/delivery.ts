@@ -28,7 +28,7 @@ export interface DeliveryIntent {
   /** Opaque handle the application's `SnapshotLoader` resolves to the captured snapshot. */
   snapshotRef: string;
   /**
-   * `canonicalDigest` of the captured `SnapshotManifestV1`. The manifest lists
+   * `snapshotManifestDigest` (`canonicalDigest`) of the captured `SnapshotManifestV1`. The manifest lists
    * every file's SHA-256 and the full asset inventory, so this one digest pins
    * the tree bytes and the assets.
    */
@@ -233,7 +233,9 @@ export interface DeliveryStore {
    * lease being dispatched. One lease is always exactly one push, so the
    * runner uses this to fit the delivery budget, to isolate a snapshot that
    * fails verification, to stop at a destination-generation boundary and to
-   * hand work back when the destination is disabled.
+   * hand work back when the destination is disabled. Unlike an expired
+   * unsent lease, a release does not consume an attempt: the returned
+   * intents' next claim reports the same `attempt` as before this claim.
    */
   release(lease: DeliveryLease, keep: number): Promise<boolean>;
   /** Records that bytes may leave the process. After this, only reconciliation may resend. */
