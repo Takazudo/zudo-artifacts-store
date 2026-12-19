@@ -37,6 +37,8 @@ function successfulCI(sha) {
 
 async function registryBefore() {
   const packument = await registryJSON(undefined, { allowMissing: true });
+  // A rehearsal may run before the one-time registration; publication may not.
+  if (!packument && env.MODE === "dry-run") return "unregistered";
   available(packument, env.VERSION);
   return packument["dist-tags"]?.latest;
 }

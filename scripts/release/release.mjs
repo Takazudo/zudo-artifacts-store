@@ -27,7 +27,7 @@ import { archiveFiles, pack } from "./pack.mjs";
 
 const PUBLISH_STEP = "Publish the exact archive once through npm OIDC";
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
-const gh = (...args) => execFileSync("gh", ["api", "--hostname", "github.com", ...args], { encoding: "utf8", maxBuffer: 256 << 20 });
+const gh = (...args) => execFileSync("gh", ["api", "--hostname", "github.com", ...args], { encoding: "utf8", maxBuffer: 256 << 20, stdio: ["ignore", "pipe", "pipe"] });
 const ghJSON = (...args) => JSON.parse(gh(...args));
 const readJSON = path => JSON.parse(readFileSync(path, "utf8"));
 
@@ -80,10 +80,19 @@ function apply(root, base, version, date) {
 
 const today = () => new Date().toISOString().slice(0, 10);
 const mainSha = () => ghJSON(`repos/${repo}/commits/main`).sha;
-const mainManifest = sha => JSON.parse(Buffer.from(ghJSON(`repos/${repo}/contents/package.json?ref=${sha}`).content, "base64"));
+const missing = error => /HTTP 404/.test(String(error.stderr ?? error.message));
+function orEmpty(read, fallback) {
+  try {
+    return read();
+  } catch (error) {
+    if (missing(error)) return fallback;
+    throw error;
+  }
+}
+const mainManifest = sha => orEmpty(() => JSON.parse(Buffer.from(ghJSON(`repos/${repo}/contents/package.json?ref=${sha}`).content, "base64")), { version: null });
 
 function releaseRuns() {
-  return ghJSON(`repos/${repo}/actions/workflows/${workflowFile}/runs?event=workflow_dispatch&branch=main&per_page=100`).workflow_runs;
+  return orEmpty(() => ghJSON(`repos/${repo}/actions/workflows/${workflowFile}/runs?event=workflow_dispatch&branch=main&per_page=100`).workflow_runs, []);
 }
 
 function runsFor(version, mode) {
@@ -91,7 +100,7 @@ function runsFor(version, mode) {
 }
 
 function ciRun(sha) {
-  const runs = ghJSON(`repos/${repo}/actions/workflows/${ciWorkflowFile}/runs?event=push&branch=main&head_sha=${sha}&per_page=20`).workflow_runs;
+  const runs = orEmpty(() => ghJSON(`repos/${repo}/actions/workflows/${ciWorkflowFile}/runs?event=push&branch=main&head_sha=${sha}&per_page=20`).workflow_runs, []);
   return runs.find(run => run.head_sha === sha) ?? null;
 }
 
@@ -170,7 +179,7 @@ async function status({ version }) {
     registered: Boolean(packument), latest: packument?.["dist-tags"]?.latest ?? null,
     versions: priorVersions(packument), placeholders: Object.keys(packument?.versions ?? {}).filter(v => !priorVersions(packument).includes(v)),
   };
-  const target = version ?? (manifest.version !== "0.0.0" && !registryState.versions.includes(manifest.version) ? manifest.version : null);
+  const target = version ?? (manifest.version && manifest.version !== "0.0.0" && !registryState.versions.includes(manifest.version) ? manifest.version : null);
   const report = {
     local, main: { sha: head, version: manifest.version, ci: ci && { id: ci.id, status: ci.status, conclusion: ci.conclusion } },
     registry: registryState, releasePRs: openReleasePRs(), target,
@@ -250,7 +259,8 @@ async function dryRun({ version, evidence }) {
   releasable(manifest, version);
   const ci = ciRun(sha);
   assert.ok(ci?.conclusion === "success", `main CI for ${sha} has not succeeded`);
-  available(await registryJSON(undefined, { allowMissing: true }), version);
+  const packument = await registryJSON(undefined, { allowMissing: true });
+  if (packument) available(packument, version);
   const runId = await dispatch({ mode: "dry-run", revision: sha, version, rehearsal: "", digest: "" });
   console.log(`dry-run run ${runId}: https://github.com/${repo}/actions/runs/${runId}`);
   const run = await waitFor(runId);
