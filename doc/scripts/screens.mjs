@@ -26,7 +26,23 @@ try {
           const path = 'screenshots/' + (reference ? "editor" : "store") + '-' + [lang,index,width,colorScheme].join('-') + '.png';
           await page.screenshot({ path, animations: "disabled" });
           console.log(path);
-          if (!reference) assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+          if (!reference) {
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+            const home = page.getByRole("link", { name: "Artifacts Store", exact: true });
+            assert.equal(await home.getAttribute("href"), prefix);
+            const icon = home.locator("[data-header-brand-icon]");
+            assert.equal(await icon.getAttribute("aria-hidden"), "true");
+            const box = await icon.boundingBox();
+            assert(box && box.width >= 20 && box.width === box.height);
+            assert(await home.evaluate(link => link.scrollWidth <= link.clientWidth));
+            assert.equal(await page.locator('link[rel="icon"]').getAttribute("href"), "/favicon.svg");
+            const masks = page.locator('[style*="zudo-artifacts-store-08.svg"]');
+            assert.equal(await masks.count(), index === 0 ? 2 : 1);
+            for (const mask of await masks.all()) {
+              assert(await mask.isVisible());
+              assert.match(await mask.evaluate(el => getComputedStyle(el).maskImage), /zudo-artifacts-store-08\.svg/);
+            }
+          }
         }
       }
     }

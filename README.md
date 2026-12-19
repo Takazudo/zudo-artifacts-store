@@ -1,3 +1,10 @@
+<a href="https://zudo-artifacts-store.zudolab.dev/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Takazudo/zudo-artifacts-store/main/doc/public/img/brand/zudo-artifacts-store-08-lockup-white.svg">
+    <img src="https://raw.githubusercontent.com/Takazudo/zudo-artifacts-store/main/doc/public/img/brand/zudo-artifacts-store-08-lockup.svg" alt="Artifacts Store documentation" width="420">
+  </picture>
+</a>
+
 # zudo-artifacts-store
 
 Git-backed checkpoint delivery, versioned asset manifests and portable exports
