@@ -124,7 +124,7 @@ behavior never enter the package.
 
 ## Entry points and runtime compatibility
 
-| Entry | Workers (workerd) | Node ≥ 26.15 | Browser | Notes |
+| Entry | Workers (workerd) | Node ≥ 22.12 | Browser | Notes |
 | --- | --- | --- | --- | --- |
 | `.` | yes | yes | yes | Web APIs only; no `node:` imports; no runtime dependencies |
 | `./node` | no | yes | no | May use `node:child_process`, `node:fs`, the `git` CLI |
