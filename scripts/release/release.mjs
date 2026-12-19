@@ -91,21 +91,33 @@ function orEmpty(read, fallback) {
 }
 const mainManifest = sha => orEmpty(() => JSON.parse(Buffer.from(ghJSON(`repos/${repo}/contents/package.json?ref=${sha}`).content, "base64")), { version: null });
 
+function pages(path, key) {
+  const all = [];
+  for (let page = 1; ; page++) {
+    const body = ghJSON(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
+    const items = key ? body[key] : body;
+    all.push(...items);
+    if (items.length < 100) return all;
+  }
+}
+
 function releaseRuns() {
-  return orEmpty(() => ghJSON(`repos/${repo}/actions/workflows/${workflowFile}/runs?event=workflow_dispatch&branch=main&per_page=100`).workflow_runs, []);
+  return orEmpty(() => pages(`repos/${repo}/actions/workflows/${workflowFile}/runs?event=workflow_dispatch&branch=main`, "workflow_runs"), []);
 }
 
 function runsFor(version, mode) {
   return releaseRuns().filter(run => run.display_title.startsWith(`Release ${mode} ${version} at `));
 }
 
+// Same selection as gate.mjs: the first successful push run, else the latest run for reporting.
 function ciRun(sha) {
-  const runs = orEmpty(() => ghJSON(`repos/${repo}/actions/workflows/${ciWorkflowFile}/runs?event=push&branch=main&head_sha=${sha}&per_page=20`).workflow_runs, []);
-  return runs.find(run => run.head_sha === sha) ?? null;
+  const runs = orEmpty(() => pages(`repos/${repo}/actions/workflows/${ciWorkflowFile}/runs?event=push&branch=main&head_sha=${sha}`, "workflow_runs"), [])
+    .filter(run => run.head_sha === sha);
+  return runs.find(run => run.status === "completed" && run.conclusion === "success") ?? runs[0] ?? null;
 }
 
 function publishStepState(runId) {
-  const jobs = ghJSON(`repos/${repo}/actions/runs/${runId}/jobs?per_page=100`).jobs;
+  const jobs = pages(`repos/${repo}/actions/runs/${runId}/jobs`, "jobs");
   const job = jobs.find(j => j.name === "publish");
   const step = job?.steps?.find(s => s.name === PUBLISH_STEP);
   if (!step || step.status === "queued" || step.conclusion === "skipped") return "not-started";
@@ -114,13 +126,13 @@ function publishStepState(runId) {
 }
 
 function openReleasePRs() {
-  return ghJSON(`repos/${repo}/pulls?state=open&base=main&per_page=100`)
+  return pages(`repos/${repo}/pulls?state=open&base=main`)
     .filter(pr => pr.head.ref.startsWith("release/"))
     .map(pr => ({ number: pr.number, branch: pr.head.ref, sha: pr.head.sha, url: pr.html_url, draft: pr.draft }));
 }
 
 async function downloadEvidence(runId, dir) {
-  const artifact = ghJSON(`repos/${repo}/actions/runs/${runId}/artifacts?per_page=100`).artifacts.find(a => a.name === `release-${runId}-1`);
+  const artifact = pages(`repos/${repo}/actions/runs/${runId}/artifacts`, "artifacts").find(a => a.name === `release-${runId}-1`);
   assert.ok(artifact && !artifact.expired, `run ${runId} has no unexpired release-${runId}-1 artifact`);
   mkdirSync(dir, { recursive: true });
   assert.deepEqual(readdirSync(dir), [], `evidence directory is not empty: ${dir}`);

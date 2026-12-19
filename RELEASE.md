@@ -77,8 +77,8 @@ prints the next safe step. `resume --version X.Y.Z` prints the same for a known 
      retests and requires the rebuilt archive to be byte-identical to the rehearsed one;
    - `publish` (environment `npm-release`, the only job with `id-token: write`) rechecks
      everything and runs `npm publish ./package.tgz --tag latest --access public --provenance`
-     once, with no retries and no token;
-   - `verify` reads the registry back (GET only): version, `latest`, SHA-512 integrity
+     once, with no retries and no token. It installs only the pinned npm, not pnpm;
+   - `verify` (also after a failed or cancelled publish job) reads the registry back (GET only): version, `latest`, SHA-512 integrity
      and the SLSA provenance subject, workflow, ref and commit, then installs the version
      from the public registry into fresh consumers, compares the installed bytes with the
      archive and runs the consumer checks.
@@ -94,7 +94,8 @@ registry version), compares installed files with the archive, imports `.`, `./no
 `./testing` in Node, checks that the Worker-resolved default entry reaches no Node
 built-in and no undeclared dependency, type-checks all three entries under `nodenext`
 and `bundler` resolution, and runs `scripts/release/fixtures/*.mjs`. The file allowlist
-is checked by `pnpm pack:check` and again by the release gates.
+is checked by `pnpm pack:check` and again by the release gates. A non-required CI job, `engines-floor`, runs the same
+consumer imports and fixtures on the `engines.node` floor.
 
 ## Ambiguous outcomes
 

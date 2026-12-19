@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Installs the pinned npm and pnpm into a private directory and puts them first on PATH.
 # npm is pinned here by integrity; pnpm is pinned by package.json "packageManager" (pnpm@X+sha512.HEX).
+# --npm-only skips pnpm, for the OIDC publish job, which must run as little third-party code as possible.
 set -euo pipefail
+npm_only=false
+[[ "${1:-}" == "--npm-only" ]] && npm_only=true
 
 NPM_VERSION=11.21.3
 NPM_INTEGRITY='5Cf+jE+XctbhH/zjOOqXC+ity7eec/Tkk4Ql38tf6w+1htp2wYPHmE4c1R1Es3DY227Ac14+SLrlYJwkBicbTg=='
@@ -20,6 +23,13 @@ mkdir "$dir/npm" && tar -xzf "$dir/npm.tgz" -C "$dir/npm" --strip-components=1
 ln -s "$dir/npm/bin/npm-cli.js" "$dir/bin/npm"
 ln -s "$dir/npm/bin/npx-cli.js" "$dir/bin/npx"
 test "$("$dir/bin/npm" --version)" = "$NPM_VERSION"
+
+if $npm_only; then
+  test "$(node --version)" = "v$(cat .node-version)"
+  echo "$dir/bin" >> "${GITHUB_PATH:?GITHUB_PATH is required}"
+  echo "toolchain: node $(node --version) npm $NPM_VERSION (npm only)"
+  exit 0
+fi
 
 spec=$(node -p 'require("./package.json").packageManager ?? ""')
 if [[ ! "$spec" =~ ^pnpm@([0-9]+\.[0-9]+\.[0-9]+)\+sha512\.([0-9a-f]{128})$ ]]; then

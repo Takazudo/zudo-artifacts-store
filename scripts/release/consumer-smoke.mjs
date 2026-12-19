@@ -2,6 +2,7 @@
 // Usage:
 //   node scripts/release/consumer-smoke.mjs --tarball <package.tgz> --out <report.json>
 //   node scripts/release/consumer-smoke.mjs --registry <version> --tarball <package.tgz> --out <report.json>
+//   add --node <path> to run the consumer imports and fixtures on another Node (engines floor).
 // Installs the package into fresh consumer projects outside the workspace and checks it the way
 // a real consumer would. With --registry the package comes from npm and must match the tarball.
 import assert from "node:assert/strict";
@@ -85,7 +86,7 @@ function typescriptCompiler() {
   return require.resolve("typescript/bin/tsc");
 }
 
-export async function smoke({ tarball, registryVersion }) {
+export async function smoke({ tarball, registryVersion, node = process.execPath }) {
   const checks = [];
   const check = async (id, fn) => {
     try {
@@ -122,7 +123,7 @@ export async function smoke({ tarball, registryVersion }) {
   for (const key of exportsExpected) {
     const specifier = key === "." ? name : `${name}/${key.slice(2)}`;
     await check(`node-import:${key}`, () => {
-      const out = run(process.execPath, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(specifier)}); console.log(JSON.stringify(Object.keys(m).sort()))`], app);
+      const out = run(node, ["--input-type=module", "-e", `const m = await import(${JSON.stringify(specifier)}); console.log(JSON.stringify(Object.keys(m).sort()))`], app);
       const names = JSON.parse(out.trim());
       return { exports: names };
     });
@@ -160,11 +161,11 @@ export async function smoke({ tarball, registryVersion }) {
   for (const fixture of readdirSync(fixtures).filter(file => file.endsWith(".mjs")).sort()) {
     await check(`fixture:${fixture}`, () => {
       cpSync(join(fixtures, fixture), join(app, fixture));
-      const output = run(process.execPath, [fixture], app).trim();
+      const output = run(node, [fixture], app).trim();
       return { output: output.slice(0, 500) };
     });
   }
-  return { name, version: manifest.version, source: registryVersion ? "registry" : "tarball", node: process.version, checks };
+  return { name, version: manifest.version, source: registryVersion ? "registry" : "tarball", node: run(node, ["--version"], app).trim(), checks };
 }
 
 if (import.meta.main) {
@@ -173,7 +174,7 @@ if (import.meta.main) {
   const tarball = option("--tarball");
   const out = option("--out");
   assert.ok(tarball && out, "--tarball and --out are required");
-  const report = await smoke({ tarball, registryVersion: option("--registry") });
+  const report = await smoke({ tarball, registryVersion: option("--registry"), node: option("--node") });
   mkdirSync(dirname(resolve(out)), { recursive: true });
   writeFileSync(out, JSON.stringify(report, null, 2) + "\n");
   for (const c of report.checks) console.log(`${c.status === "passed" ? "PASS" : "FAIL"} ${c.id}${c.error ? `\n  ${c.error.split("\n").join("\n  ")}` : ""}`);

@@ -142,7 +142,7 @@ jobs:
           path: ${{ runner.temp }}/candidate
           merge-multiple: true
           digest-mismatch: error
-      - run: bash scripts/release/setup-toolchain.sh
+      - run: bash scripts/release/setup-toolchain.sh --npm-only
       - name: Recheck main, evidence and registry
         env:
           GH_TOKEN: ${{ github.token }}
@@ -164,10 +164,10 @@ jobs:
 
   verify:
     needs: [prepare, publish]
-    # Runs after a failed publish step too: an error response does not prove nothing was published.
+    # Runs after a failed or cancelled publish too: neither proves that nothing was published.
     if: >-
       always() && inputs.mode == 'publish' && needs.prepare.result == 'success' &&
-      (needs.publish.result == 'success' || needs.publish.result == 'failure')
+      (needs.publish.result == 'success' || needs.publish.result == 'failure' || needs.publish.result == 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

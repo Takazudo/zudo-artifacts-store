@@ -29,7 +29,12 @@ function checkTarget() {
 }
 
 function successfulCI(sha) {
-  const runs = ghJSON(`repos/${repo}/actions/workflows/${ciWorkflowFile}/runs?event=push&branch=main&head_sha=${sha}&per_page=20`).workflow_runs;
+  const runs = [];
+  for (let page = 1; ; page++) {
+    const batch = ghJSON(`repos/${repo}/actions/workflows/${ciWorkflowFile}/runs?event=push&branch=main&head_sha=${sha}&per_page=100&page=${page}`).workflow_runs;
+    runs.push(...batch);
+    if (batch.length < 100) break;
+  }
   const run = runs.find(r => r.head_sha === sha && r.status === "completed" && r.conclusion === "success");
   assert.ok(run, `no successful CI push run on main for ${sha}`);
   return String(run.id);

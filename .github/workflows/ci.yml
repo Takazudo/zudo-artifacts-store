@@ -43,3 +43,32 @@ jobs:
           path: ${{ runner.temp }}/candidate
           if-no-files-found: error
           retention-days: 7
+
+  # Not a required check: proves the engines floor in package.json by running the consumer
+  # imports and fixtures of the packed archive on the lowest supported Node.
+  engines-floor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.12.0
+          package-manager-cache: false
+      - name: Record the floor Node
+        run: |
+          floor=$(node -p 'require("./package.json").engines.node.replace(/^>=/, "")')
+          test "$(node --version)" = "v$floor"
+          echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: bash scripts/release/setup-toolchain.sh
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: node scripts/release/pack.mjs --out "$RUNNER_TEMP/candidate"
+      - name: Consumer checks on the engines floor
+        run: node scripts/release/consumer-smoke.mjs --tarball "$RUNNER_TEMP/candidate/package.tgz" --node "$FLOOR_NODE" --out "$RUNNER_TEMP/floor/consumer-report.json"
