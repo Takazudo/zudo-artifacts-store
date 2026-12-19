@@ -6,14 +6,17 @@ import { describe, expect, it } from "vitest";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const dist = join(root, "dist");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-const IMPORT = /(?:import|export)\s[^;]*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
+// Static `from` imports/exports, side-effect imports, dynamic imports and require calls.
+const IMPORT = /(?:import|export)\s[^;]*?from\s*["']([^"']+)["']|\bimport\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)|\brequire\(\s*["']([^"']+)["']\s*\)/g;
+// Node-only globals that a Worker does not provide.
+const NODE_GLOBAL = /\b(?:Buffer|process|__dirname|__filename|global|setImmediate)\b\s*[.([]|\brequire\s*\(/;
 
 /** Every module reachable from an entry, following relative imports in the built output. */
 function graph(entry: string): Map<string, string[]> {
   const seen = new Map<string, string[]>();
   const visit = (file: string) => {
     if (seen.has(file)) return;
-    const specifiers = [...readFileSync(file, "utf8").matchAll(IMPORT)].map((m) => m[1] ?? m[2]!);
+    const specifiers = [...readFileSync(file, "utf8").matchAll(IMPORT)].map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4])!);
     seen.set(file, specifiers);
     for (const s of specifiers) if (s.startsWith(".")) visit(resolve(dirname(file), s));
   };
@@ -46,6 +49,21 @@ describe("package exports", () => {
     for (const entry of ["index.js", "testing/index.js"]) {
       expect(bareImports(join(dist, entry)), entry).toEqual([]);
     }
+  });
+
+  it("uses no Node globals in the default and testing entries", () => {
+    for (const entry of ["index.js", "testing/index.js"]) {
+      for (const file of graph(join(dist, entry)).keys()) {
+        const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+        expect(NODE_GLOBAL.test(code), relative(dist, file)).toBe(false);
+      }
+    }
+  });
+
+  it("detects the import and global forms it guards against", () => {
+    const sample = 'import "node:fs";\nexport const x = Buffer.from("a");\nconst y = await import("node:os");';
+    expect([...sample.matchAll(IMPORT)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4])).toEqual(["node:fs", "node:os"]);
+    expect(NODE_GLOBAL.test(sample)).toBe(true);
   });
 
   it("never reaches the node entry from the default entry", () => {

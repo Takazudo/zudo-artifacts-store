@@ -9,7 +9,8 @@ export const ARTIFACTS_PROVIDER_LIMITS = Object.freeze({
   maxFileBytes: 32 * 1024 * 1024,
   maxRefUpdateBytesPerPush: 1024 * 1024,
   maxEntriesPerFolder: 100_000,
-  paidRepositoryBytes: 1024 * 1024 * 1024,
+  // The docs say "1 GB" and "32 MB" without defining the unit; decimal is the conservative reading.
+  paidRepositoryBytes: 1000 * 1000 * 1000,
   freeRepositoryBytes: 32 * 1000 * 1000,
   verifiedOn: "2026-12-19",
 });

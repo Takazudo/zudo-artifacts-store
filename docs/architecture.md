@@ -138,7 +138,8 @@ is ESM only, has `sideEffects: false`, and ships `.d.ts` files for every entry.
 ## Public API
 
 Names marked *(scaffolded)* exist now; the rest are planned and owned by the
-snapshot and transport tasks. Everything is subject to review until 0.1.0.
+snapshot and transport tasks. The names, signatures and semantics below are
+frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
 
 ### Snapshot and assets — `src/snapshot.ts`, `src/paths.ts`, `src/canonical.ts`
 
@@ -152,20 +153,40 @@ snapshot and transport tasks. Everything is subject to review until 0.1.0.
   shared object storage cannot be reached outside that scope. The package
   verifies size and hash on every read.
 - `checkPortablePath`, `pathCollisionKey` *(scaffolded)*.
-- `portableSegment(name)` and `allocatePortablePaths(entries, previous)`
-  *(planned)*: deterministic escaping for names that are valid in the
-  application but not portable (`con`, trailing dots, `straße` next to
-  `strasse`). Paths are **sticky**: `previous` is the stable-key → path
-  assignment of the last committed tree, and every entry whose logical path is
-  unchanged keeps its committed path. Only newcomers and entries whose logical
-  path really changed are (re)escaped, so adding a colliding sibling never
-  renames an existing file.
+- `portableSegment(name)` and
+  `allocatePortablePaths(group: SiblingGroup, previous: PathAssignments): Map<key, CommittedPathAssignment>`
+  *(scaffolded)*. **Authoritative model: one call per sibling group**, parents
+  before children. `group` is `{ parentPath, entries }`: `parentPath` is the
+  parent's already committed path (`""` for the root), and each entry is
+  `{ key, logicalPath }`, where `key` is the application's stable id (a page or
+  category id, never a path) and all `logicalPath`s share one logical parent.
+  `PathAssignments` is `ReadonlyMap<key, { logicalPath, path }>`. Guarantees:
+  - exactly one assignment per entry key, with `logicalPath` echoed;
+  - keys in `previous` that are not in `entries` are ignored, not errors;
+  - **sticky**: an entry whose key is in `previous` with the same
+    `logicalPath`, still directly under `parentPath`, keeps its committed path;
+  - otherwise only the **last segment** is computed by `portableSegment`, the
+    extension (such as `.md`) is preserved, and a collision with a sibling under
+    `pathCollisionKey` inserts `~<8 hex>` derived from the key before the
+    extension, so existing siblings are never renamed;
+  - every result path starts with `parentPath/`, so a child's committed prefix
+    always equals its parent's committed path;
+  - the result does not depend on entry order; duplicate keys and mixed logical
+    parents throw.
+
+  `portableSegment` percent-encodes `%` and every unportable character as
+  UTF-8, encodes a trailing dot or space, suffixes Windows device names and
+  Git-reserved names with `_` (`con.md` → `con_.md`), and shortens over-long
+  names with a stable `~<8 hex>` tag while keeping the extension.
 - `canonicalJson`, `canonicalDigest`, `sha256Hex` *(scaffolded)*: an application
   hashes its snapshot before its database batch; delivery re-hashes the stored
   rows and refuses a mismatch as an integrity error.
 - `materializeTree(manifest, source)` *(planned)*: sorted Git trees, mode
   checks, collision detection and the asset manifest file at
   `.zudo-artifacts/assets.json` by default.
+- `referencedAssetIds(manifest)` *(planned)*: the asset ids a snapshot
+  references, so the application can protect them (including those of queued
+  intents) from garbage collection.
 
 ### Commits — `src/commit.ts`
 
@@ -204,14 +225,27 @@ snapshot and transport tasks. Everything is subject to review until 0.1.0.
 
 ### Delivery — `src/delivery.ts`
 
-- `DeliveryIntent`, `DeliveryReceipt`, `DeliveryLease`, `DeliveryStore`
-  *(scaffolded)*.
-- `nextDeliveryState`, `deliveryStatus` *(scaffolded)*.
-- `runDeliverySlice({ store, transport, binding, budget, now, signal })`
-  *(planned)*: claims due repositories, builds the batch from captured intents,
-  pushes, records receipts, and stops within a time and batch budget so it fits
-  in `ctx.waitUntil`, an opportunistic sweep or a cron trigger. With no binding
-  or transport it does nothing and reports `disabled`.
+- `DeliveryIntent` *(scaffolded)*: operation id, repository key, destination
+  generation, per-repository sequence, typed `ownershipScope`, `aggregateId`,
+  `sourceRevision` and `snapshotRef`, the `snapshotDigest`, author, committer,
+  message and trailers. Actor attribution is the author/committer identity and
+  application trailers, both chosen by the application.
+- `SnapshotLoader` *(scaffolded)*: `load(intent) → { manifest, files }` reads the
+  snapshot captured under `snapshotRef`, never current state. The runner
+  checks `canonicalDigest(manifest) === intent.snapshotDigest` and each file's
+  SHA-256 against the manifest, and fails the job as `integrity` on mismatch.
+- `DestinationResolver` *(scaffolded)*: maps a repository key and generation
+  to a `RepositoryIdentity` and a short-lived write credential, or `null` when
+  Artifacts is disabled for it.
+- `DeliveryReceipt`, `DeliveryLease`, `DeliveryStore`, `UnknownDelivery`,
+  `ReconciliationVerdict` *(scaffolded)*.
+- `nextDeliveryState`, `deliveryStatus`, `isRetryableClass` *(scaffolded)*.
+- `runDeliverySlice(options: DeliverySliceOptions)` *(planned; options type
+  scaffolded)*: reconciles `needsReconciliation`, then claims `due`
+  repositories, loads snapshots, builds chained commits, pushes, records
+  receipts, and stops within `maxMs` and `maxRepositories` so it fits in
+  `ctx.waitUntil`, an opportunistic sweep or a cron trigger. With no
+  destination it does nothing and reports `disabled`.
 
 ### Events — `src/events.ts`
 
@@ -255,9 +289,12 @@ existing checkpoint.
 
 Delivery is serialized per repository by the store's `claim`, and independent
 repositories progress in parallel. A lease holds the oldest outstanding prefix
-of intents. The commits are chained (`parent` = previous commit in the batch,
-the first one's parent = the last receipt's commit) and pushed in one pack with
-one ref update. The batch is split so each push stays within the delivery
+of intents. The runner loads each intent's captured snapshot through the
+`SnapshotLoader` and verifies it. The commits are chained: the first commit's
+parent is `lease.expectedHead`, which is the stored head the store advanced
+with the last receipt (`null` before the first delivery), and each later
+commit's parent is the previous commit of the batch. They are pushed in one
+pack with one ref update. The batch is split so each push stays within the delivery
 budget. Each intent gets its own receipt.
 
 ### States
@@ -303,9 +340,19 @@ destination.
 
 ### Store port
 
-`claim`, `markDispatched`, `finish`, `markUnknown`, `fail` and `due`. Each call
-after `claim` is guarded on the lease's fencing token; `finish` is also guarded
-on the expected head. Applications implement the port on their own tables and
+| Method | Purpose and guard |
+| --- | --- |
+| `claim(key, now, leaseMs, max)` | Moves due `retry-wait` jobs and expired leases first (unsent → `queued`, dispatched → `unknown`), then leases the oldest `queued` prefix; serialized per repository |
+| `markDispatched(lease)` | Fences the point after which only reconciliation may resend; lease token |
+| `finish(lease, receipts)` | One receipt per intent, in order; moves the stored head; lease token and expected head |
+| `markUnknown(lease)` | Lost or ambiguous outcome; lease token |
+| `fail(lease, class, retryAt)` | `retryAt` is required for retryable classes and `null` for terminal ones, so `retry-wait` always has a next-attempt time; lease token |
+| `due(now, limit)` | Repositories with a claimable front job |
+| `needsReconciliation(now, limit)` | Repositories whose front jobs are `unknown`, with the stored head they were built on |
+| `resolveUnknown(unknown, verdict)` | Applies `present` (recovered receipts, head advances), `absent` (`retry-wait` at `retryAt`, only if the observed head equals the stored head) or `diverged` (conflict); guarded on the operation ids still being `unknown` and the stored head |
+| `operatorRetry(key)` | Explicit retry: requeues the front `retry-wait`, conflict, capacity and failed jobs; never touches `unknown` or delivered jobs |
+
+Each call after `claim` is guarded as listed. Applications implement the port on their own tables and
 compose it into their own statements. The package does not ship a database
 schema in 0.1.0.
 
