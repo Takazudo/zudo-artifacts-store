@@ -1,0 +1,49 @@
+{
+  "name": "trailing-slash-sort",
+  "description": "Names that sort differently once a directory is compared as name + '/'",
+  "files": [
+    {
+      "path": "a.md",
+      "mode": "100644",
+      "utf8": "1"
+    },
+    {
+      "path": "a-b.md",
+      "mode": "100644",
+      "utf8": "2"
+    },
+    {
+      "path": "a/inner.md",
+      "mode": "100644",
+      "utf8": "3"
+    },
+    {
+      "path": "a0.md",
+      "mode": "100644",
+      "utf8": "4"
+    },
+    {
+      "path": "a.b/x.md",
+      "mode": "100644",
+      "utf8": "5"
+    },
+    {
+      "path": "ab.md",
+      "mode": "100644",
+      "utf8": "6"
+    }
+  ],
+  "assets": [],
+  "expected": {
+    "root": "f768ae43e27e4dd244d1f04335217d4a207fe1d0",
+    "blobs": {
+      "a.md": "56a6051ca2b02b04ef92d5150c9ef600403cb1de",
+      "a-b.md": "d8263ee9860594d2806b0dfd1bfd17528b0ba2a4",
+      "a/inner.md": "e440e5c842586965a7fb77deda2eca68612b1f53",
+      "a0.md": "bf0d87ab1b2b0ec1a11a3973d2845b42413d9767",
+      "a.b/x.md": "7813681f5b41c028345ca62a2be376bae70b7f61",
+      "ab.md": "62f9457511f879886bb7728c986fe10b0ece6bcb",
+      ".zudo-artifacts/assets.json": "d97ed3a9816eedcbc5b0d1ab5da94109b5b92b99"
+    }
+  }
+}

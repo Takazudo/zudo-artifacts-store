@@ -1,0 +1,15 @@
+{
+  "name": "reject-dotgit",
+  "description": "Rejected by the path policy before any byte is read",
+  "files": [
+    {
+      "path": ".git/config",
+      "mode": "100644",
+      "utf8": "x"
+    }
+  ],
+  "assets": [],
+  "expected": {
+    "error": "invalid-input"
+  }
+}

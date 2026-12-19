@@ -1,0 +1,19 @@
+{
+  "name": "binary-base64",
+  "description": "Bytes that are not UTF-8, given as base64",
+  "files": [
+    {
+      "path": "data/blob.bin",
+      "mode": "100644",
+      "base64": "AP/+Cg2A"
+    }
+  ],
+  "assets": [],
+  "expected": {
+    "root": "897dc16801d3b71fbe1821a857ea73c8d42e281c",
+    "blobs": {
+      "data/blob.bin": "a692ae46f0c52e2e64bfcb4bbef753dd23545ce5",
+      ".zudo-artifacts/assets.json": "d97ed3a9816eedcbc5b0d1ab5da94109b5b92b99"
+    }
+  }
+}

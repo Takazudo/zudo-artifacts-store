@@ -1,0 +1,37 @@
+{
+  "name": "unicode-nested",
+  "description": "Japanese and other Unicode names in nested directories",
+  "files": [
+    {
+      "path": "README.md",
+      "mode": "100644",
+      "utf8": "# Title\n"
+    },
+    {
+      "path": "docs/ページ/日本語.md",
+      "mode": "100644",
+      "utf8": "本文\n"
+    },
+    {
+      "path": "docs/Ελληνικά.md",
+      "mode": "100644",
+      "utf8": "κείμενο\n"
+    },
+    {
+      "path": "docs/émoji-😀.md",
+      "mode": "100644",
+      "utf8": "x\n"
+    }
+  ],
+  "assets": [],
+  "expected": {
+    "root": "f5a6c11f02b6c2a7d2b89ef7f2d1896206eaa0d3",
+    "blobs": {
+      "README.md": "a9738745554a034f4e28b7eaa04a6ce09e294b36",
+      "docs/ページ/日本語.md": "563eb43fb5e76a869d682308c8cba594f7b7e5d3",
+      "docs/Ελληνικά.md": "8ed6c1107806fccec511f5dea13b3c4c7d780f4d",
+      "docs/émoji-😀.md": "587be6b4c3f93f93c489c0111bba5596147a26cb",
+      ".zudo-artifacts/assets.json": "d97ed3a9816eedcbc5b0d1ab5da94109b5b92b99"
+    }
+  }
+}

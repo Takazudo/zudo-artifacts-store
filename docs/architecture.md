@@ -141,7 +141,7 @@ Names marked *(scaffolded)* exist now; the rest are planned and owned by the
 snapshot and transport tasks. The names, signatures and semantics below are
 frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
 
-### Snapshot and assets — `src/snapshot.ts`, `src/paths.ts`, `src/canonical.ts`
+### Snapshot and assets — `src/snapshot.ts`, `src/snapshot-tree.ts`, `src/paths.ts`, `src/canonical.ts`
 
 - `SnapshotManifestV1`, `SnapshotFile`, `AssetManifestV1`, `AssetEntry`
   *(scaffolded)*. An asset entry is `{ id, path, byteLength, sha256, mediaType,
@@ -181,12 +181,26 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
 - `canonicalJson`, `canonicalDigest`, `sha256Hex` *(scaffolded)*: an application
   hashes its snapshot before its database batch; delivery re-hashes the stored
   rows and refuses a mismatch as an integrity error.
-- `materializeTree(manifest, source)` *(planned)*: sorted Git trees, mode
-  checks, collision detection and the asset manifest file at
+- `materializeTree(manifest, source, { budget? })` *(implemented)*: returns
+  `{ root, objects, entries }`: the root tree id, every blob and tree object
+  (deduplicated, children before parents) and every path with its mode and id.
+  Paths are checked and claimed under `pathCollisionKey` before any byte is
+  read, so traversal, `.git` aliases, case or Unicode aliases and file versus
+  directory clashes fail as `invalid-input` without I/O. Each file is read once
+  and checked against its manifest size and SHA-256 (`integrity` on mismatch).
+  The tree checks only per-file size and entries per folder (`invalid-input`);
+  per-push bytes and object counts belong to the push builder, which sees only
+  the objects the remote is missing. Budget overrides may lower the defaults
+  but are clamped to `ARTIFACTS_PROVIDER_LIMITS`. The asset manifest is written at
   `.zudo-artifacts/assets.json` by default.
-- `referencedAssetIds(manifest)` *(planned)*: the asset ids a snapshot
-  references, so the application can protect them (including those of queued
-  intents) from garbage collection.
+- `normalizeAssetManifest(manifest)`, `encodeAssetManifest(manifest)`
+  *(implemented)*: validate an asset manifest and sort it by id; encode it as
+  canonical JSON plus a trailing newline, the exact bytes stored in Git.
+  Asset `meta` must be canonical-JSON encodable (integers only, no floats);
+  anything else is `invalid-input`.
+- `referencedAssetIds(manifest)` *(implemented)*: the sorted asset ids a
+  snapshot (or asset manifest) references, so the application can protect them
+  (including those of queued intents) from garbage collection.
 
 ### Commits — `src/commit.ts`
 
@@ -256,13 +270,35 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
   repository and ref, returns a dedupe key, and tolerates truncated commit
   lists. A hint only schedules reconciliation.
 
-### Export — `src/export.ts`
+### Export — `src/export.ts`, `src/export-zip.ts`
 
 - `ExportProblem`, `ExportLimits`, `AssetAuthorization` *(scaffolded)*.
-- `createZipExport(tree, assets, options)` *(planned)*: a streaming zip writer
-  with zip64, bounded memory, per-entry SHA-256 verification against the
-  manifest, and explicit missing-object diagnostics. It never substitutes newer
-  bytes for a historic asset.
+- `createZipExport(tree, assets, options)` *(implemented)*:
+  `tree` is `{ manifest, files }` (an `ExportSnapshot`), `assets` is the
+  scope-bound `AssetByteSource`, and `options` is `ZipExportOptions`
+  (`modifiedAt`, `authorize?`, `limits?`, `reportPath?`, `forceZip64?`). It
+  resolves to `{ stream, report }`.
+  - Before any byte: paths, collisions, `DEFAULT_EXPORT_LIMITS` (200,000
+    entries, 64 GiB total, 8 GiB per entry, all overridable) and `authorize` for
+    every asset. A failure or denial refuses the whole export as `invalid-input`.
+  - The archive is a streaming zip: stored entries, UTF-8 names, data
+    descriptors, CRC-32, and ZIP64 records whenever a size, offset or count
+    needs them. Entries are in path order and `modifiedAt` is fixed, so the
+    same snapshot gives a byte-identical archive whatever the manifest order.
+    Memory is bounded by one snapshot file, one asset chunk and the central
+    directory. On an integrity error or a consumer cancel, the open asset body
+    is cancelled.
+  - The report path and its parent directories are reserved; a snapshot path
+    that clashes with them refuses the export.
+  - Hashing runs in JavaScript at roughly 30 MB/s of CPU, so a multi-gigabyte
+    export exceeds default Worker CPU limits. Raise the limit or run very
+    large exports through `./node` or a container.
+  - Every byte is checked against the manifest size and SHA-256 while it
+    streams. A missing asset is skipped and reported as `asset-missing`; a size
+    or hash mismatch errors the stream as `integrity`. It never substitutes
+    newer bytes for a historic asset.
+  - The last entry is an `ExportReport` at `.zudo-artifacts/export-report.json`
+    (`complete`, counts and `problems`); `report` resolves to the same value.
 
 ### Testing — `./testing`
 

@@ -9,3 +9,5 @@ export * from "./paths.js";
 export * from "./repository.js";
 export * from "./snapshot.js";
 export * from "./transport.js";
+export * from "./snapshot-tree.js";
+export * from "./export-zip.js";
