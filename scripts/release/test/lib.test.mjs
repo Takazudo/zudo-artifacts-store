@@ -49,10 +49,11 @@ test("plan requires explicit approval for breaking and major releases", () => {
 
 test("promoteChangelog moves Unreleased notes under the version", () => {
   const out = promoteChangelog(log("### Added\n\n- New.\n"), "0.1.0", "0.2.0", "2026-12-21");
-  assert.match(out, /## Unreleased\n\n## 0\.2\.0 \(2026-12-21\)\n\n### Added\n\n- New\.\n\n## 0\.1\.0/);
+  assert.match(out, /## Unreleased\n\n### Added\n\n### Changed\n\n### Deprecated\n\n### Removed\n\n### Fixed\n\n### Security\n\n### Breaking\n\n## 0\.2\.0 \(2026-12-21\)\n\n### Added\n\n- New\.\n\n## 0\.1\.0/);
   assert.throws(() => promoteChangelog(log("### Added\n\n- New.\n"), "0.0.9", "0.2.0", "2026-12-21"), /latest CHANGELOG/);
-  const sparse = promoteChangelog(log("### Added\n\n- New.\n\n### Changed\n\n### Fixed\n\n- Fix.\n"), "0.1.0", "0.2.0", "2026-12-21");
+  const sparse = promoteChangelog(log("### Added\n\n- New.\n\n### Changed\n\nProse only.\n\n### Fixed\n\n- Fix.\n"), "0.1.0", "0.2.0", "2026-12-21");
   assert.match(sparse, /## 0\.2\.0 \(2026-12-21\)\n\n### Added\n\n- New\.\n\n### Fixed\n\n- Fix\.\n\n## 0\.1\.0/);
+  assert.ok(parseChangelog(promoteChangelog(log("### Added\n\n- New.\n"), "0.1.0", "0.2.0", "2026-12-21")).empty);
   const first = promoteChangelog("## Unreleased\n\n### Added\n\n- All.\n", "0.0.0", "0.1.0", "2026-12-21");
   assert.match(first, /## 0\.1\.0 \(2026-12-21\)\n\n### Added\n\n- All\./);
 });
