@@ -56,6 +56,8 @@ describe("Git object encoding matches real Git", () => {
     const id = EMPTY_TREE_ID;
     expect(() => encodeTree([{ name: "a", mode: "100644", id }, { name: "a", mode: "100644", id }])).toThrow();
     expect(() => encodeTree([{ name: "a/b", mode: "100644", id }])).toThrow();
+    // Not adjacent after sorting: "a" < "a.txt" < "a/".
+    expect(() => encodeTree([{ name: "a", mode: "100644", id }, { name: "a.txt", mode: "100644", id }, { name: "a", mode: "40000", id }])).toThrow();
     expect(() => encodeTree([{ name: "a", mode: "100644", id: "zz" }])).toThrow();
   });
 });

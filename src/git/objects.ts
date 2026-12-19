@@ -44,9 +44,11 @@ export function encodeTree(entries: readonly GitTreeEntry[]): EncodedGitObject {
   const sorted = [...entries].sort(compareTreeEntries);
   const parts: Uint8Array[] = [];
   let size = 0;
-  for (let i = 0; i < sorted.length; i++) {
-    const entry = sorted[i]!;
-    if (i > 0 && sorted[i - 1]!.name === entry.name) throw new TypeError("duplicate-tree-entry");
+  // A file "a" and a directory "a" are not adjacent once sorted ("a" < "a.txt" < "a/"), so use a set.
+  const names = new Set<string>();
+  for (const entry of sorted) {
+    if (names.has(entry.name)) throw new TypeError("duplicate-tree-entry");
+    names.add(entry.name);
     if (entry.name.length === 0 || entry.name.includes("/") || entry.name.includes("\0")) throw new TypeError("invalid-tree-entry-name");
     const head = encoder.encode(`${entry.mode} ${entry.name}\0`);
     const id = fromHex(entry.id);
