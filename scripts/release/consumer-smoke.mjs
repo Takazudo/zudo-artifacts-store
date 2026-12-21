@@ -83,7 +83,8 @@ export function scanGraph(entry) {
 
 function typescriptCompiler() {
   const require = createRequire(join(repoRoot, "package.json"));
-  return require.resolve("typescript/bin/tsc");
+  // TypeScript 7 no longer exports ./bin/tsc; resolve the package root and use the bin file.
+  return join(dirname(require.resolve("typescript/package.json")), "bin", "tsc");
 }
 
 export async function smoke({ tarball, registryVersion, node = process.execPath }) {

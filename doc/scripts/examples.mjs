@@ -15,7 +15,7 @@ try {
     writeFileSync(path, code);
     return path;
   });
-  execFileSync("tsc", ["--noEmit", "--strict", "--target", "es2023", "--module", "nodenext", ...paths], { stdio: "inherit" });
+  execFileSync("tsc", ["--ignoreConfig", "--noEmit", "--strict", "--target", "es2023", "--lib", "es2023,dom,esnext.disposable", "--module", "nodenext", ...paths], { stdio: "inherit" });
   for (const path of paths) execFileSync(process.execPath, [path], { stdio: "inherit" });
 } finally {
   rmSync(dir, { recursive: true });

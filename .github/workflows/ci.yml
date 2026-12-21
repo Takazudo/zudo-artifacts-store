@@ -25,6 +25,7 @@ jobs:
           package-manager-cache: false
       - run: bash scripts/release/setup-toolchain.sh
       - run: pnpm install --frozen-lockfile
+      - run: pnpm format:md:check
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test

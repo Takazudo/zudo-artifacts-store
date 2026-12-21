@@ -6,8 +6,9 @@
 | --- | --- | --- |
 | Node.js | 26.15.1 for development and CI | `.node-version` |
 | pnpm | 12.30.1 (corepack, with integrity) | `packageManager` in `package.json` |
-| TypeScript | 5.9.3 | `devDependencies` |
-| Vitest | 4.1.12 | `devDependencies` |
+| TypeScript | 7.1.2 | `devDependencies` |
+| Vitest | 5.1.2 | `devDependencies` |
+| mdx-formatter | 1.3.2 | `devDependencies` |
 
 Consumers need Node ≥ 22.12 or a current Workers runtime (`engines.node`).
 Dependencies are exact versions and installs use the frozen lockfile:
@@ -19,8 +20,8 @@ pnpm install --frozen-lockfile
 
 ## Scripts
 
-These five scripts are the interface CI and the release workflow rely on. Do not
-rename them or add lifecycle scripts.
+The first five scripts are the interface CI and the release workflow rely on. Do
+not rename them or add lifecycle scripts. CI also runs `pnpm format:md:check`.
 
 | Script | What it does |
 | --- | --- |
@@ -29,6 +30,8 @@ rename them or add lifecycle scripts.
 | `pnpm test` | Unit tests in `test/unit` |
 | `pnpm test:boundary` | Builds, then checks the exports map, the import graph of each entry and a runtime import |
 | `pnpm pack:check` | Builds, then checks the `npm pack` file list against an allowlist |
+| `pnpm format:md` | Formats Markdown and MDX with `@takazudo/mdx-formatter` |
+| `pnpm format:md:check` | Fails when Markdown or MDX is not formatted |
 
 ## Testing tiers
 
