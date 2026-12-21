@@ -1,6 +1,6 @@
 ---
 name: l-make-release
-description: Plan, rehearse, publish, verify or resume a release of @takazudo/zudo-artifacts-store through protected Linux CI and npm trusted publishing. Use for 'make release', 'l-make-release', 'release the package', 'publish X.Y.Z', release status or a stalled release.
+description: "Plan, rehearse, publish, verify or resume a release of @takazudo/zudo-artifacts-store through protected Linux CI and npm trusted publishing. Use for 'make release', 'l-make-release', 'release the package', 'publish X.Y.Z', release status or a stalled release."
 argument-description: "Optional: patch | minor | major | X.Y.Z (no argument: judge patch or minor from the Unreleased notes), status, dry-run, resume, --confirm (stop before publication)"
 ---
 

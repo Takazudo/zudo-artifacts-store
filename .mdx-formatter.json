@@ -1,0 +1,16 @@
+{
+  "exclude": [
+    "node_modules/**",
+    "dist/**",
+    "**/dist/**",
+    "coverage/**",
+    "doc/dist/**",
+    "doc/.zfb*/**",
+    "doc/.zudo-doc/**",
+    "doc/.wrangler/**",
+    "doc/screenshots/**"
+  ],
+  "addEmptyLinesInBlockJsx": {
+    "blockComponents": ["Note", "Tip", "Warning", "Details", "Tabs"]
+  }
+}
