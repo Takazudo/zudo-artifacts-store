@@ -29,7 +29,9 @@ for (let attempt = 1; ; attempt++) {
     console.log("Verified", origin, paths, "and 404");
     break;
   } catch (error) {
-    if (attempt >= (live ? 6 : 15)) throw error;
+    // Live checks start immediately after deploy. Give the published assets
+    // time to replace the previous revision before failing the byte compare.
+    if (attempt >= (live ? 18 : 15)) throw error;
     await delay(live ? 5000 : 1000);
   }
 }
