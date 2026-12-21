@@ -3,8 +3,15 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { parse } from "parse5";
 
 const origin = "https://zudo-artifacts-store.zudolab.dev";
+const socialImage = origin + "/img/social-card.png";
 const read = path => readFileSync(path, "utf8");
 const files = dir => readdirSync(dir, { recursive: true }).sort();
+const socialCard = readFileSync("dist/img/social-card.png");
+assert(socialCard.length >= 33 && socialCard.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")), "social-card.png: invalid PNG");
+assert.equal(socialCard.readUInt32BE(16), 1200, "social-card.png width");
+assert.equal(socialCard.readUInt32BE(20), 630, "social-card.png height");
+assert(socialCard.equals(readFileSync("public/img/social-card.png")), "social-card.png differs from public source");
+assert.equal(read("dist/favicon.svg"), read("public/favicon.svg"), "favicon.svg differs from public source");
 const docs = files("src/content/docs").filter(f => f.endsWith(".mdx"));
 assert.deepEqual(files("src/content/docs-ja").filter(f => f.endsWith(".mdx")), docs);
 const japanese = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
@@ -41,6 +48,8 @@ for (const file of files("dist").filter(f => f.endsWith(".html"))) {
   const localizedPage = home || /^\/(?:ja\/)?docs\//.test(path);
   const paragraphs = [];
   let homeIntro;
+  const meta = {};
+  let favicon;
   const nodeText = node => node?.nodeName === "#text"
     ? node.value : (node?.childNodes ?? []).map(nodeText).join("");
   function visit(node, inArticle = false) {
@@ -50,6 +59,11 @@ for (const file of files("dist").filter(f => f.endsWith(".html"))) {
         (attrs.name === "description" || attrs.property === "og:description")) {
       checkLanguage(attrs.content, locale, file + " description");
     }
+    if (node.nodeName === "meta") {
+      const key = attrs.property || attrs.name;
+      if (key) (meta[key] ??= []).push(attrs.content);
+    }
+    if (node.nodeName === "link" && attrs.rel === "icon") favicon = attrs.href;
     inArticle ||= node.nodeName === "article";
     if (inArticle && node.nodeName === "p") paragraphs.push(nodeText(node));
     if (home && attrs.class?.split(/\s+/).includes("zd-compact-prose")) {
@@ -70,6 +84,13 @@ for (const file of files("dist").filter(f => f.endsWith(".html"))) {
     checkLanguage(homeIntro, locale, file + " intro");
   }
   if (localizedPage) checkLanguage(paragraphs.join(" "), locale, file + " prose");
+  assert.deepEqual(meta["og:image"], [socialImage], file + " og:image");
+  assert.deepEqual(meta["og:image:width"], ["1200"], file + " og:image:width");
+  assert.deepEqual(meta["og:image:height"], ["630"], file + " og:image:height");
+  assert.deepEqual(meta["og:site_name"], ["Artifacts Store"], file + " og:site_name");
+  assert.deepEqual(meta["twitter:card"], ["summary_large_image"], file + " twitter:card");
+  assert.deepEqual(meta["twitter:image"], [socialImage], file + " twitter:image");
+  assert.equal(favicon, "/favicon.svg", file + " favicon");
 }
 for (const [file, url] of links) {
   const path = decodeURIComponent(url.pathname).replace(/\/$/, "");

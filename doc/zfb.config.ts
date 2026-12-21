@@ -14,6 +14,13 @@ export default defineConfig(
     logo: mark,
     headerBrand: { icon: mark },
     favicon: { svg: "/favicon.svg" },
+    metaTags: {
+      description: true,
+      keywords: false,
+      ogImage: "/img/social-card.png",
+      ogSiteName: true,
+      twitterCard: "summary_large_image",
+    },
     home: {
       wide: true,
       introMarkdown: `Install the package to try a checkpoint in memory. No cloud account is needed.
