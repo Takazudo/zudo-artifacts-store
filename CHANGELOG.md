@@ -18,13 +18,17 @@ minor release may contain breaking changes; they are always listed under
 
 ### Fixed
 
-- The packaged README no longer says the package is unpublished. It links to the
-  documentation site and shows the npm install command. The library code is
-  unchanged from 0.1.0.
-
 ### Security
 
 ### Breaking
+
+## 0.1.1 (2026-12-23)
+
+### Fixed
+
+- The packaged README no longer says the package is unpublished. It links to the
+  documentation site and shows the npm install command. The library code is
+  unchanged from 0.1.0.
 
 ## 0.1.0 (2026-12-19)
 
