@@ -1,0 +1,5 @@
+# Node.js must equal .node-version (read by CI) and pnpm must equal packageManager in package.json
+# (integrity-checked by scripts/release/setup-toolchain.sh). scripts/release/test/toolchain.test.mjs checks both.
+[tools]
+node = "26.15.1"
+pnpm = "12.30.1"

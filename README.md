@@ -13,7 +13,7 @@ for Cloudflare Workers applications.
 
 [English documentation](https://zudo-artifacts-store.zudolab.dev/) · [日本語ドキュメント](https://zudo-artifacts-store.zudolab.dev/ja/)
 
-Install [0.1.0 from npm](https://www.npmjs.com/package/@takazudo/zudo-artifacts-store) with `npm install @takazudo/zudo-artifacts-store@0.1.0`.
+Install [from npm](https://www.npmjs.com/package/@takazudo/zudo-artifacts-store) with `npm install @takazudo/zudo-artifacts-store`.
 
 ## What it does
 
