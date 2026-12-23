@@ -19,7 +19,7 @@ try {
       : ["Getting Started", "Guides", "Reference", "Changelog"];
     const docs = locale + "/docs/";
     const header = page.locator("[data-nav-item]");
-    const menu = page.getByRole("button", { name: "Open sidebar" });
+    const menu = page.getByRole("button", { name: locale ? "サイドバーを開く" : "Open sidebar" });
     async function checkLinks(links) {
       assert.deepEqual(await links.allInnerTexts(), labels);
       assert.deepEqual(await links.evaluateAll(nodes => nodes.map(a => a.pathname)),
