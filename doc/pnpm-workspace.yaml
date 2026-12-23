@@ -14,4 +14,4 @@ minimumReleaseAgeExclude:
   - '@takazudo/zfb-win32-x64-msvc@10.1.0'
   - '@takazudo/zfb@10.1.0'
   - '@takazudo/zudo-doc@19.1.1'
-  - '@takazudo/zudo-artifacts-store@0.1.0'
+  - '@takazudo/zudo-artifacts-store@0.1.1'

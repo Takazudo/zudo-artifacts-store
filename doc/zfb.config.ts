@@ -2,7 +2,7 @@ import { defineConfig } from "@takazudo/zfb/config";
 import { zudoDoc } from "@takazudo/zudo-doc/config";
 
 const mark = "/img/brand/zudo-artifacts-store-08.svg";
-const install = "```sh\nnpm install @takazudo/zudo-artifacts-store@0.1.0\n```";
+const install = "```sh\nnpm install @takazudo/zudo-artifacts-store\n```";
 
 export default defineConfig(
   zudoDoc({
