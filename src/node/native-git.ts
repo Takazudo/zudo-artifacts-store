@@ -27,6 +27,10 @@ export interface NativeGitTransportOptions {
 
 export type NativeGitTransport = GitTransport & { readonly id: "native-git" };
 
+// git turns an HTTP 401 into a prompt for a username, which is disabled here.
+const AUTH_FAILED = /\b(?:401|403)\b|could not read (?:Username|Password)|Authentication failed/;
+const GATEWAY_ERROR = /returned error: (?:408|5\d\d)\b|\bHTTP (?:408|5\d\d)\b/;
+
 interface RunResult { code: number | null; stdout: Buffer; stderr: string; timedOut: boolean }
 
 /**
@@ -106,8 +110,6 @@ export function createNativeGitTransport(options: NativeGitTransportOptions = {}
     return { ok: true, observation: { head: refs.get(REPOSITORY_BRANCH) ?? null, expectedShape: !otherBranches } };
   }
 
-  // git turns an HTTP 401 into a prompt for a username, which is disabled here.
-  const AUTH_FAILED = /\b(?:401|403)\b|could not read (?:Username|Password)|Authentication failed/;
   const refusalOf = (stderr: string) => classifyRefusal({ text: stderr, ...(AUTH_FAILED.test(stderr) ? { status: 401 } : {}) }, patterns);
 
   async function readRemoteHead(repository: RepositoryIdentity, credential: TransportCredential, signal?: AbortSignal): Promise<RemoteHeadObservation> {
@@ -182,6 +184,9 @@ export function createNativeGitTransport(options: NativeGitTransportOptions = {}
         if (fetchedHead !== request.expectedHead) return { kind: "rejected-stale", remoteHead: fetchedHead };
       }
       await writeObjects(dir, env, objects);
+      // Checked before sending, because a failure during the push no longer proves that nothing was sent.
+      const linked = await run(["rev-list", "--quiet", request.intendedHead, ...(request.expectedHead === null ? [] : ["--not", request.expectedHead])], repo, env);
+      if (linked.code !== 0) return { kind: "refused", refusal: "other", gitEffect: "none" };
 
       const pushed = await run(["push", "--porcelain", "--no-verify", "--", request.repository.remote, `${request.intendedHead}:${REPOSITORY_BRANCH}`], repo, env, undefined, request.signal);
       const status = parsePorcelain(pushed.stdout.toString("utf8"), REPOSITORY_BRANCH);
@@ -191,13 +196,21 @@ export function createNativeGitTransport(options: NativeGitTransportOptions = {}
       if (!after.ok) return { kind: "uncertain", reason: "network" };
       if (after.observation.head === request.intendedHead) return { kind: "accepted", head: request.intendedHead };
       if (after.observation.head !== request.expectedHead) return { kind: "rejected-stale", remoteHead: after.observation.head };
-      // A gateway error after the pack was sent does not prove the update will not still land.
-      if (/returned error: (?:408|5\d\d)\b|\bHTTP (?:408|5\d\d)\b/.test(pushed.stderr)) return { kind: "uncertain", reason: "malformed-response" };
+      // An unchanged head alone proves nothing: a push whose connection was lost may still land.
+      if (!explicitRefusal(status, pushed.stderr)) return { kind: "uncertain", reason: GATEWAY_ERROR.test(pushed.stderr) ? "malformed-response" : "network" };
       return { kind: "refused", refusal: refusalOf(`${pushed.stderr}\n${status?.summary ?? ""}`), gitEffect: "none" };
     });
   }
 
   return { id: "native-git", readRemoteHead, push };
+}
+
+/** True only when the remote answered: it rejected the ref, or its HTTP status says that it did not take the request. */
+function explicitRefusal(status: { flag: string; summary: string } | null, stderr: string): boolean {
+  if (GATEWAY_ERROR.test(stderr)) return false;
+  // `[remote failure]` is git's word for a missing answer.
+  if (status?.flag === "!" && !status.summary.startsWith("[remote failure]")) return true;
+  return /returned error: 4\d\d\b|\bHTTP 4\d\d\b/.test(stderr) || AUTH_FAILED.test(stderr);
 }
 
 function parsePorcelain(output: string, ref: string): { flag: string; summary: string } | null {

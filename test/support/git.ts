@@ -68,7 +68,9 @@ export interface HttpBackend {
   token: string;
   requests: Array<{ method: string; path: string }>;
   /** Replaces the next response for a path suffix. Used for fault injection over real HTTP. */
-  intercept?: ((request: { method: string; path: string }) => "drop-response" | { status: number; body: string; headers?: Record<string, string> } | null) | undefined;
+  intercept?: ((request: { method: string; path: string }) => "drop-response" | "land-later" | { status: number; body: string; headers?: Record<string, string> } | null) | undefined;
+  /** The requests held back by `land-later`: each one reaches git when it is called. */
+  delayed: Array<() => Promise<void>>;
   close(): Promise<void>;
 }
 
@@ -82,6 +84,7 @@ export async function startHttpBackend(sandbox: GitSandbox, token = "test-token"
   const backend: HttpBackend = {
     token,
     requests: [],
+    delayed: [],
     url: (name) => `http://127.0.0.1:${(server.address() as AddressInfo).port}/git/${name}.git`,
     createRepository(name) {
       const dir = join(projectRoot, `${name}.git`);
@@ -102,12 +105,12 @@ export async function startHttpBackend(sandbox: GitSandbox, token = "test-token"
       return;
     }
     const intercepted = backend.intercept?.({ method: request.method ?? "GET", path });
-    if (intercepted && intercepted !== "drop-response") {
+    if (intercepted && typeof intercepted !== "string") {
       request.resume();
       response.writeHead(intercepted.status, { "content-type": "text/plain", ...intercepted.headers }).end(intercepted.body);
       return;
     }
-    const child = spawn("git", ["http-backend"], {
+    const start = () => spawn("git", ["http-backend"], {
       env: {
         ...sandbox.env,
         GIT_PROJECT_ROOT: projectRoot,
@@ -121,6 +124,21 @@ export async function startHttpBackend(sandbox: GitSandbox, token = "test-token"
         GIT_HTTP_MAX_REQUEST_BUFFER: "1000M",
       },
     });
+    if (intercepted === "land-later") {
+      const body: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => body.push(chunk));
+      request.on("end", () => {
+        backend.delayed.push(() => new Promise((resolve) => {
+          const late = start();
+          late.stdout.resume();
+          late.on("close", () => resolve());
+          late.stdin.end(Buffer.concat(body));
+        }));
+        response.socket?.destroy();
+      });
+      return;
+    }
+    const child = start();
     request.pipe(child.stdin);
     const chunks: Buffer[] = [];
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));

@@ -172,6 +172,23 @@ describe.each(transports)("%s transport against git http-backend", (kind, make) 
     expect((await transport.readRemoteHead(repository(`${kind}-lost`), credential)).head).toBe(c1.id);
   });
 
+  it("reports a lost connection as uncertain when the push lands only afterwards", async () => {
+    backend.createRepository(`${kind}-late`);
+    const transport = make();
+    const built = buildTree({ "a.md": { text: "a" } });
+    const c1 = encodeCommit(commitInputs(built.tree, null, "One"));
+    backend.intercept = (request) => (request.method === "POST" ? "land-later" : null);
+    try {
+      expect(await transport.push({ repository: repository(`${kind}-late`), credential, expectedHead: null, intendedHead: c1.id, objects: [...built.objects, c1] }))
+        .toEqual({ kind: "uncertain", reason: "network" });
+    } finally {
+      backend.intercept = undefined;
+    }
+    expect((await transport.readRemoteHead(repository(`${kind}-late`), credential)).head).toBeNull();
+    for (const land of backend.delayed.splice(0)) await land();
+    expect((await transport.readRemoteHead(repository(`${kind}-late`), credential)).head).toBe(c1.id);
+  });
+
   it("classifies capacity text from the remote only with an unchanged head", async () => {
     const dir = backend.createRepository(`${kind}-hook`);
     const hook = join(dir, "hooks", "pre-receive");

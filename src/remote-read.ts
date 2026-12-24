@@ -1,4 +1,8 @@
 import { ArtifactsStoreError } from "./errors.js";
+import { encodeTree, type GitTreeEntry } from "./git/objects.js";
+import type { RemoteObjectReader, RemoteTreeEntry } from "./repository-binding.js";
+import type { RepositoryIdentity } from "./repository.js";
+import type { GitObjectId } from "./snapshot.js";
 
 // Internal: not re-exported by the entry.
 
@@ -17,4 +21,19 @@ export async function requireObject<T>(read: () => Promise<T | null>, label: str
   const value = await readRemote(read);
   if (value === null) throw new ArtifactsStoreError("transient", `remote-object-missing:${label}`);
   return value;
+}
+
+/** A tree checked against its id, so a short answer can't pass for a directory with fewer files. */
+export async function requireTree(remote: RemoteObjectReader, repository: RepositoryIdentity, id: GitObjectId): Promise<RemoteTreeEntry[]> {
+  const entries = await requireObject(() => remote.readTree(repository, id), "tree");
+  if (treeId(entries) !== id) throw new ArtifactsStoreError("integrity", `remote-tree-mismatch:${id}`);
+  return entries;
+}
+
+function treeId(entries: RemoteTreeEntry[]): GitObjectId | null {
+  try {
+    return encodeTree(entries as GitTreeEntry[]).id;
+  } catch {
+    return null;
+  }
 }

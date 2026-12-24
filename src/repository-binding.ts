@@ -66,8 +66,15 @@ export function createBindingObjectReader(binding: ArtifactsBinding): RemoteObje
   return {
     // A missing repository is an error here, not an unborn branch.
     readHead: (repository) => withHandle(binding, repository.name, async (handle) => {
-      const { refs } = await handle.listRefs({ prefix: REPOSITORY_BRANCH });
-      return refs.find((ref) => ref.name === REPOSITORY_BRANCH)?.hash ?? null;
+      let cursor: string | null | undefined;
+      do {
+        const page = await handle.listRefs({ prefix: REPOSITORY_BRANCH, ...(cursor ? { cursor } : {}) });
+        const found = page.refs.find((ref) => ref.name === REPOSITORY_BRANCH);
+        if (found) return found.hash;
+        if (page.cursor && page.cursor === cursor) throw new ArtifactsStoreError("transient", "ref-list-stuck");
+        cursor = page.cursor;
+      } while (cursor);
+      return null;
     }),
     readCommit: (repository, id) => guard(() => withHandle(binding, repository.name, async (handle) => {
       const commit = await handle.readCommit(id);

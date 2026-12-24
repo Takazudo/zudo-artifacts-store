@@ -35,6 +35,10 @@ minor release may contain breaking changes; they are always listed under
 
 - `createBindingObjectReader` reports an executable file as a `blob`. It passed on
   the provider's own type name before.
+- `createNativeGitTransport` answers `uncertain` when the connection was lost and
+  the head is still unchanged. It said `refused` before, although such a push can
+  still land.
+- `createBindingObjectReader` follows the pages of a long ref list.
 
 ### Security
 

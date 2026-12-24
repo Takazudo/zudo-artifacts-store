@@ -6,7 +6,7 @@ import { commitInputs, encodeCommit, type CommitSource } from "./git/commit.js";
 import { decodeTree, encodeBlob, remoteTreeEntry } from "./git/objects.js";
 import { estimatePackBytes } from "./git/pack.js";
 import { ARTIFACTS_PROVIDER_LIMITS, type PushBudget } from "./limits.js";
-import { readRemote, requireObject } from "./remote-read.js";
+import { readRemote, requireObject, requireTree } from "./remote-read.js";
 import type { RemoteObjectReader, RemoteTreeEntry } from "./repository-binding.js";
 import type { RepositoryIdentity } from "./repository.js";
 import { encodeAssetManifest, materializeTree, normalizeAssetManifest, type MaterializedTree } from "./snapshot-tree.js";
@@ -184,7 +184,7 @@ export async function prepareCommits(options: PrepareCommitsOptions): Promise<Pr
     const local = localTrees.get(id);
     if (local) return decodeTree(local).map((entry) => remoteTreeEntry(entry.name, entry.mode, entry.id));
     if (!remote) invalid("change-set-needs-remote");
-    return requireObject(() => remote.readTree(repository, id), "tree");
+    return requireTree(remote, repository, id);
   };
 
   let baseTree: GitObjectId | null = null;

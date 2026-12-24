@@ -49,20 +49,28 @@ function refusalErrorClass(refusal: RefusalClass): ArtifactsErrorClass {
   }
 }
 
-async function compareWithHead(remote: RemoteObjectReader, target: PushTarget, observed: GitObjectId | null): Promise<CheckResult> {
+/**
+ * Looks for the prepared commits in the history of an observed head.
+ * `current` says that the head was read by the push itself. Any other read may
+ * be older than `base`, which shows as a history without it.
+ */
+async function compareWithHead(remote: RemoteObjectReader, target: PushTarget, observed: GitObjectId | null, current: boolean): Promise<CheckResult> {
   if (observed === target.head) return "committed";
   if (observed === target.base) return "absent";
-  let current = observed;
-  for (let steps = 0; current !== null; steps++) {
-    if (current === target.head) return "committed";
-    // The prepared commits sit directly on the base, so reaching it first means they are not in between.
-    if (current === target.base) return "diverged";
+  const queue = observed === null ? [] : [observed];
+  const seen = new Set<GitObjectId>(queue);
+  let metBase = target.base === null;
+  for (let steps = 0; queue.length > 0; steps++) {
+    const id = queue.shift()!;
+    if (id === target.head) return "committed";
+    // The prepared commits sit directly on the base, so they are never behind it.
+    if (id === target.base) { metBase = true; continue; }
     if (steps >= ANCESTRY_WALK_LIMIT) return "unknown";
-    const commit = await remote.readCommit(target.repository, current);
+    const commit = await remote.readCommit(target.repository, id);
     if (!commit) return "unknown";
-    current = commit.parents[0] ?? null;
+    for (const parent of commit.parents) if (!seen.has(parent)) { seen.add(parent); queue.push(parent); }
   }
-  return "diverged";
+  return metBase || current ? "diverged" : "unknown";
 }
 
 /**
@@ -93,7 +101,7 @@ export async function pushPrepared(prepared: PreparedCommits, options: PushPrepa
     case "uncertain": return { kind: "unknown" };
     case "rejected-stale": {
       const observed = outcome.remoteHead;
-      const state = await compareWithHead(options.remote, prepared, observed).catch(() => "unknown" as const);
+      const state = await compareWithHead(options.remote, prepared, observed, true).catch(() => "unknown" as const);
       if (state === "committed") return committed(true);
       if (state === "diverged") return { kind: "diverged", observedHead: observed };
       return { kind: "unknown" };
@@ -109,7 +117,7 @@ export async function pushPrepared(prepared: PreparedCommits, options: PushPrepa
  */
 export async function checkPrepared(target: PushTarget, options: { remote: RemoteObjectReader }): Promise<CheckResult> {
   try {
-    return await compareWithHead(options.remote, target, await options.remote.readHead(target.repository));
+    return await compareWithHead(options.remote, target, await options.remote.readHead(target.repository), false);
   } catch {
     return "unknown";
   }

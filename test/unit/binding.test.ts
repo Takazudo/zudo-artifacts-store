@@ -51,6 +51,25 @@ describe("pack encoding", () => {
 });
 
 describe("binding helpers", () => {
+  it("follows the pages of the ref list to the branch", async () => {
+    const remote = createMemoryGitRemote();
+    const inner = createMemoryArtifactsBinding(remote);
+    const { name, remote: url } = await ensureRepository(inner, "post-1");
+    const pages = (last: Array<{ name: string; hash: string }>, stuck = false) => ({
+      ...inner,
+      get: async (repository: string) => ({
+        ...await inner.get(repository),
+        listRefs: async ({ cursor }: { cursor?: string } = {}) => cursor && !stuck
+          ? { head: null, refs: last.map((ref) => ({ ...ref, shortName: "", kind: "branch" })), cursor: null }
+          : { head: null, refs: [{ name: "refs/heads/main-old", shortName: "", kind: "branch", hash: "b".repeat(40) }], cursor: "next" },
+      }),
+    }) as unknown as typeof inner;
+    const repository = { namespace: "default", name, generation: 0, remote: url, branch: "main" as const };
+    expect(await createBindingObjectReader(pages([{ name: "refs/heads/main", hash: a }])).readHead(repository)).toBe(a);
+    expect(await createBindingObjectReader(pages([])).readHead(repository)).toBeNull();
+    await expect(createBindingObjectReader(pages([], true)).readHead(repository)).rejects.toThrow("ref-list-stuck");
+  });
+
   it("survives a lost create response and issues short-lived tokens", async () => {
     const remote = createMemoryGitRemote();
     const binding = createMemoryArtifactsBinding(remote);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ArtifactsStoreError } from "../../src/errors.js";
 import { encodeCommit } from "../../src/git/commit.js";
-import { encodeBlob, encodeTree, gitBlobId } from "../../src/git/objects.js";
+import { encodeBlob, encodeTree, gitBlobId, hashObject } from "../../src/git/objects.js";
 import { prepareCommits } from "../../src/prepare.js";
 import { checkPrepared, pushPrepared } from "../../src/push.js";
 import { createSmartHttpTransport } from "../../src/smart-http.js";
@@ -17,10 +17,15 @@ const refused = (errorClass: string, message?: string) => (error: unknown) => {
 type Harness = ReturnType<typeof createHarness>;
 
 /** A commit another writer put on the branch. */
-function foreignCommit(h: Harness, parent: GitObjectId | null): GitObjectId {
+function foreignCommit(h: Harness, parent: GitObjectId | null, merged?: GitObjectId): GitObjectId {
   const blob = encodeBlob(new TextEncoder().encode("theirs"));
   const tree = encodeTree([{ name: "theirs.md", mode: "100644", id: blob.id }]);
-  const theirs = encodeCommit({ tree: tree.id, parent, author: signature, committer: signature, message: "elsewhere", trailers: [] });
+  let theirs = encodeCommit({ tree: tree.id, parent, author: signature, committer: signature, message: "elsewhere", trailers: [] });
+  if (merged) {
+    const text = new TextDecoder().decode(theirs.content).replace("author ", `parent ${merged}\nauthor `);
+    const content = new TextEncoder().encode(text);
+    theirs = { type: "commit", content, id: hashObject("commit", content) };
+  }
   for (const object of [blob, tree, theirs]) h.remote.putObject("post", object);
   return theirs.id;
 }
@@ -190,6 +195,41 @@ describe("an uncertain push", () => {
     expect(await h.push(prepared)).toMatchObject({ kind: "committed", receipt: { recovered: true } });
   });
 
+  it("finds a commit that somebody merged in as a second parent", async () => {
+    const h = createHarness();
+    const base = await h.save(commit("1", await full({ "a.md": "a" })));
+    const prepared = await h.prepared([commit("2", await full({ "a.md": "b" }))]);
+    h.remote.inject({ kind: "drop-response" });
+    await h.push(prepared);
+    const side = foreignCommit(h, base);
+    h.remote.setHead("post", foreignCommit(h, side, prepared.head));
+    expect(await checkPrepared(prepared, { remote: h.reader })).toBe("committed");
+    expect(await h.push(prepared)).toMatchObject({ kind: "committed", receipt: { recovered: true } });
+  });
+
+  it("does not take a head older than the base for proof that the branch moved on", async () => {
+    const h = createHarness();
+    const older = await h.save(commit("1", await full({ "a.md": "1" })));
+    await h.save(commit("2", await full({ "a.md": "2" })));
+    const prepared = await h.prepared([commit("3", await full({ "a.md": "3" }))]);
+    const stale = (head: GitObjectId | null) => ({ remote: { ...h.reader, readHead: async () => head } });
+    for (const land of [false, true]) {
+      if (land) expect((await h.push(prepared)).kind).toBe("committed");
+      expect(await checkPrepared(prepared, stale(older))).toBe("unknown");
+      expect(await checkPrepared(prepared, stale(null))).toBe("unknown");
+    }
+  });
+
+  it("answers diverged when the push itself finds a branch without the base", async () => {
+    const h = createHarness();
+    await h.save(commit("1", await full({ "a.md": "1" })));
+    const prepared = await h.prepared([commit("2", await full({ "a.md": "2" }))]);
+    const rewritten = foreignCommit(h, null);
+    h.remote.setHead("post", rewritten);
+    expect(await checkPrepared(prepared, { remote: h.reader })).toBe("unknown");
+    expect(await h.push(prepared)).toEqual({ kind: "diverged", observedHead: rewritten });
+  });
+
   it("answers unknown, not diverged, when the remote cannot be read or followed", async () => {
     const h = createHarness();
     const prepared = await h.prepared([commit("1", await full({ "a.md": "a" }))]);
@@ -263,6 +303,13 @@ describe("change sets", () => {
     const prepared = await h.prepared([commit("2", await changes({ "dir7/page.md": "new" }))], { remote });
     expect(trees).toBe(2);
     expect(prepared.objects.map((o) => o.type)).toEqual(["blob", "tree", "tree", "commit"]);
+  });
+
+  it("refuses a directory that the remote returned incompletely", async () => {
+    const h = createHarness();
+    await h.save(commit("1", await full({ "a.md": "a", "b.md": "b", "c.md": "c" })));
+    const short: typeof h.reader = { ...h.reader, readTree: async (repository, id) => (await h.reader.readTree(repository, id))?.filter((entry) => entry.name !== "c.md") ?? null };
+    await expect(h.prepare([commit("2", await changes({ "a.md": "b" }))], { remote: short })).rejects.toSatisfy(refused("integrity", "remote-tree-mismatch"));
   });
 
   it("commits on a newer head when the expected files are unchanged there", async () => {

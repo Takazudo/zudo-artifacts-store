@@ -147,6 +147,9 @@ lease option. The remote still checks that the branch has the old value git
 advertised; in the window between the expected-head check and the push the
 only update git can make is a fast-forward, so history is never rewritten.
 Failures are settled with a second `ls-remote`, as in the Worker transport.
+An unchanged head is a refusal only if the remote answered: it rejected the ref
+or returned an HTTP 4xx. After a lost connection it is `uncertain`, because the
+push may still land.
 
 **What the tests prove about both transports:**
 
@@ -160,7 +163,7 @@ Failures are settled with a second `ls-remote`, as in the Worker transport.
 - trees near the budget: tens of thousands of objects and pushes close to the
   pack size limit;
 - refusal paths: stale expected head, expired token, capacity text, truncated
-  and lost responses.
+  and lost responses, and a push that lands after its connection was lost.
 
 ## Package boundary
 
@@ -336,9 +339,11 @@ CHANGELOG entry.
   `expect` no longer has the blob the writer started from (`null` for a file
   that did not exist). `base` may be newer than that writer's version: the
   commit is prepared as long as the expected files are the same there.
-- A file the application generates, such as an index, goes into `changes` and
-  not into `expect`. The application builds it again from the current head each
-  time.
+- **A path in `changes` that is missing from `expect` is overwritten without a
+  question**, even if somebody else changed it meanwhile. List every path the
+  writer edited, created or deleted. Leave out only files the application
+  generates, such as an index, and build those again from the current head each
+  time. `expect` compares contents, so a changed file mode alone isn't noticed.
 - `gitBlobId(bytes)` gives the id for `expect`.
 - `prepared` is `{ repository, base, head, commits, objects }`, exactly one
   push. `commits` lists `{ operationId, commit, tree, parent }` and is shorter
@@ -372,18 +377,24 @@ CHANGELOG entry.
 - `checkPrepared({ repository, base, head }, { remote })` reads the remote and
   returns `committed`, `absent`, `diverged` or `unknown`. It needs only the ids
   stored before the push, not the objects.
-- A newer head is followed back for up to 256 commits. If the prepared commits
-  are found, the answer is `committed`; if the walk reaches `base` or the first
-  commit without them, `diverged`; if it ends early, `unknown`.
+- A newer head is followed back through all parents for up to 256 commits. If
+  the prepared commits are found, the answer is `committed`. If everything down
+  to `base` was read without them, it is `diverged`. A history that doesn't
+  contain `base` may come from an old read, so `checkPrepared` answers
+  `unknown`; only `pushPrepared`, which gets the head from the push itself,
+  answers `diverged`. A walk that ends early is `unknown`.
 
 ### Reading back — `src/history.ts`
 
 - `readCommittedFile({ remote, repository, commit, path, sha256 })` returns the
   exact bytes. A missing file, or bytes that match neither the Git id nor the
   recorded checksum, is `integrity`. A failed read is `transient`.
+- Every tree read from the remote is checked against its id, here and while
+  preparing. An incomplete answer is `integrity`, never a deleted file.
 - `walkCommits({ remote, repository, from, until, limit? })` lists commits
   newest first with their message, trailers and signatures, stopping before
-  `until`. `complete` is false when `until` was not reached.
+  `until`. `complete` is false when `until` was not reached, or when a merge was
+  passed, because only the first parent is followed.
 
 ### Export — `src/export.ts`, `src/export-zip.ts`
 

@@ -56,6 +56,23 @@ describe("walkCommits", () => {
   });
 });
 
+describe("walkCommits past a merge", () => {
+  it("is not complete, because the other parents are not listed", async () => {
+    const h = createHarness();
+    const first = await h.save(commit("1", await full({ "a.md": "1" })));
+    const head = await h.save(commit("2", await full({ "a.md": "2" })));
+    const remote: typeof h.reader = {
+      ...h.reader,
+      readCommit: async (repository, id) => {
+        const found = await h.reader.readCommit(repository, id);
+        return found && id === head ? { ...found, parents: [...found.parents, "f".repeat(40)] } : found;
+      },
+    };
+    const walked = await walkCommits({ remote, repository: h.repository, from: head, until: first });
+    expect(walked).toMatchObject({ complete: false, commits: [{ id: head }] });
+  });
+});
+
 describe("splitCommitMessage", () => {
   it("takes only a last paragraph of trailers", () => {
     expect(splitCommitMessage("Subject: one\n")).toEqual({ message: "Subject: one", trailers: [] });
