@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { sha256Hex } from "../../src/canonical.js";
 import type { ArtifactsStoreError } from "../../src/errors.js";
 import { encodeCommit } from "../../src/git/commit.js";
 import { encodeBlob, encodeTree, gitBlobId, hashObject } from "../../src/git/objects.js";
+import { readCommittedFile } from "../../src/history.js";
 import { prepareCommits } from "../../src/prepare.js";
 import { checkPrepared, pushPrepared } from "../../src/push.js";
 import { createSmartHttpTransport } from "../../src/smart-http.js";
@@ -310,6 +312,27 @@ describe("change sets", () => {
     await h.save(commit("1", await full({ "a.md": "a", "b.md": "b", "c.md": "c" })));
     const short: typeof h.reader = { ...h.reader, readTree: async (repository, id) => (await h.reader.readTree(repository, id))?.filter((entry) => entry.name !== "c.md") ?? null };
     await expect(h.prepare([commit("2", await changes({ "a.md": "b" }))], { remote: short })).rejects.toSatisfy(refused("integrity", "remote-tree-mismatch"));
+  });
+
+  it("works beside a symlink and a submodule, and refuses to rewrite the directory that holds them", async () => {
+    const h = createHarness();
+    const blob = encodeBlob(new TextEncoder().encode("a"));
+    const link = encodeBlob(new TextEncoder().encode("a.md"));
+    const entry = (mode: string, name: string, id: GitObjectId) => Buffer.concat([Buffer.from(`${mode} ${name}\0`), Buffer.from(id, "hex")]);
+    const content = new Uint8Array(Buffer.concat([
+      entry("100644", "a.md", blob.id), entry("120000", "link", link.id), entry("160000", "vendor", "1".repeat(40)),
+    ]));
+    const tree = { type: "tree" as const, content, id: hashObject("tree", content) };
+    expect(tree.id, "the id `git mktree` gives").toBe("c89c18082d16239895c9bc1a33a177ca59a68646");
+    const theirs = encodeCommit({ tree: tree.id, parent: null, author: signature, committer: signature, message: "elsewhere", trailers: [] });
+    for (const object of [blob, link, tree, theirs]) h.remote.putObject("post", object);
+    h.remote.setHead("post", theirs.id);
+
+    const file = await readCommittedFile({ remote: h.reader, repository: h.repository, commit: theirs.id, path: "a.md", sha256: await sha256Hex("a") });
+    expect(new TextDecoder().decode(file)).toBe("a");
+    await expect(h.prepare([commit("2", await changes({ "a.md": "b" }))])).rejects.toSatisfy(refused("integrity", "unsupported-tree-entry:link"));
+    const prepared = await h.prepared([commit("3", await full({ "a.md": "b" }))]);
+    expect((await h.push(prepared)).kind).toBe("committed");
   });
 
   it("commits on a newer head when the expected files are unchanged there", async () => {

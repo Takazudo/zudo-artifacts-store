@@ -167,7 +167,8 @@ export function createMemoryGitRemote(options: MemoryGitRemoteOptions = {}): Mem
         const { tree, parents } = parseCommitHeader(object.content);
         pending.push(tree, ...parents);
       } else if (object.type === "tree") {
-        for (const entry of decodeTree(object.content)) pending.push(entry.id);
+        // Git doesn't expect a submodule's commit (mode 160000) in this repository.
+        for (const entry of decodeTree(object.content)) if (entry.mode !== "160000") pending.push(entry.id);
       }
     }
     return true;
