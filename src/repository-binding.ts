@@ -1,5 +1,7 @@
+import type { GitSignature } from "./commit.js";
 import { ArtifactsStoreError } from "./errors.js";
-import type { ArtifactsBinding, ArtifactsRepoHandle, RepositoryIdentity } from "./repository.js";
+import { remoteTreeEntry } from "./git/objects.js";
+import { REPOSITORY_BRANCH, type ArtifactsBinding, type ArtifactsRepoHandle, type RepositoryIdentity } from "./repository.js";
 import type { GitObjectId } from "./snapshot.js";
 import type { TransportCredential } from "./transport.js";
 
@@ -11,14 +13,27 @@ export interface RemoteTreeEntry {
   id: GitObjectId;
 }
 
+/** A commit as stored on the remote. `message` includes the trailer lines. */
+export interface RemoteCommit {
+  tree: GitObjectId;
+  parents: GitObjectId[];
+  author: GitSignature;
+  committer: GitSignature;
+  message: string;
+}
+
 /**
- * Read-only access to objects already on the remote. Delivery uses it to send
- * only missing objects and to prove ancestry during reconciliation. Every
- * method returns null for an object it cannot find.
+ * Read-only access to a remote repository. Preparing uses it to carry
+ * unchanged files over and to send only missing objects, checking uses it to
+ * prove what landed, and reading a committed file back goes through it. The
+ * object methods return null for an object they cannot find.
  */
 export interface RemoteObjectReader {
-  readCommit(repository: RepositoryIdentity, id: GitObjectId): Promise<{ tree: GitObjectId; parents: GitObjectId[] } | null>;
+  /** The commit `refs/heads/main` points at, or null while the branch is unborn. */
+  readHead(repository: RepositoryIdentity): Promise<GitObjectId | null>;
+  readCommit(repository: RepositoryIdentity, id: GitObjectId): Promise<RemoteCommit | null>;
   readTree(repository: RepositoryIdentity, id: GitObjectId): Promise<RemoteTreeEntry[] | null>;
+  readBlob(repository: RepositoryIdentity, id: GitObjectId): Promise<Uint8Array | null>;
 }
 
 function errorCode(error: unknown): string | number | undefined {
@@ -49,13 +64,29 @@ export function createBindingObjectReader(binding: ArtifactsBinding): RemoteObje
     }
   };
   return {
+    // A missing repository is an error here, not an unborn branch.
+    readHead: (repository) => withHandle(binding, repository.name, async (handle) => {
+      const { refs } = await handle.listRefs({ prefix: REPOSITORY_BRANCH });
+      return refs.find((ref) => ref.name === REPOSITORY_BRANCH)?.hash ?? null;
+    }),
     readCommit: (repository, id) => guard(() => withHandle(binding, repository.name, async (handle) => {
       const commit = await handle.readCommit(id);
-      return commit ? { tree: commit.treeHash, parents: [...commit.parents] } : null;
+      if (!commit) return null;
+      return {
+        tree: commit.treeHash,
+        parents: [...commit.parents],
+        author: { name: commit.author.name, email: commit.author.email, timestamp: commit.authoredAt },
+        committer: { name: commit.committer.name, email: commit.committer.email, timestamp: commit.committedAt },
+        message: commit.message,
+      };
     })),
     readTree: (repository, id) => guard(() => withHandle(binding, repository.name, async (handle) => {
       const entries = await handle.readTree(id);
-      return entries ? entries.map((entry) => ({ name: entry.name, mode: entry.mode, type: entry.type, id: entry.hash })) : null;
+      return entries ? entries.map((entry) => remoteTreeEntry(entry.name, entry.mode, entry.hash)) : null;
+    })),
+    readBlob: (repository, id) => guard(() => withHandle(binding, repository.name, async (handle) => {
+      const blob = await handle.readBlob(id);
+      return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
     })),
   };
 }
@@ -87,8 +118,8 @@ export const MIN_TOKEN_TTL_SECONDS = 60;
 export const MAX_TOKEN_TTL_SECONDS = 31_536_000;
 
 /**
- * Issues a short-lived repository token. Delivery wants `write` with a TTL
- * just longer than one slice; read-only acquisition wants `read`. The token
+ * Issues a short-lived repository token. A push wants `write` with a TTL
+ * just longer than its deadline; read-only acquisition wants `read`. The token
  * is returned to the caller and never stored by the package.
  */
 export async function issueToken(binding: ArtifactsBinding, name: string, scope: "read" | "write", ttlSeconds = 900): Promise<TransportCredential> {

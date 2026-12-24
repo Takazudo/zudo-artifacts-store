@@ -20,7 +20,7 @@ export const ARTIFACTS_PROVIDER_LIMITS = Object.freeze({
  * commits and compression overhead never push a valid snapshot over them.
  * Applications may lower these, never raise them past the provider values.
  */
-export const DEFAULT_DELIVERY_BUDGET = Object.freeze({
+export const DEFAULT_PUSH_BUDGET = Object.freeze({
   maxPackBytes: 60 * 1024 * 1024,
   maxObjectsPerPush: 45_000,
   maxFileBytes: 31 * 1024 * 1024,
@@ -30,4 +30,4 @@ export const DEFAULT_DELIVERY_BUDGET = Object.freeze({
   maxEntriesPerFolder: 10_000,
 });
 
-export type DeliveryBudget = { readonly [K in keyof typeof DEFAULT_DELIVERY_BUDGET]: number };
+export type PushBudget = { readonly [K in keyof typeof DEFAULT_PUSH_BUDGET]: number };

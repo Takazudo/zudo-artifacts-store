@@ -5,8 +5,8 @@ import type { RefusalClass } from "./transport.js";
  * push-time wording of capacity refusals (checked 2026-12-19), so the
  * capacity defaults are deliberately narrow guesses: they must name the
  * scope (repository or account) and a limit being exceeded. Anything that
- * matches nothing is `other`, which delivery treats as transient and
- * escalates after a bounded number of attempts.
+ * matches nothing is `other`, which `pushPrepared` reports as transient; the
+ * application decides how often it tries again.
  */
 export interface RefusalPatterns {
   repositoryCapacity: readonly RegExp[];

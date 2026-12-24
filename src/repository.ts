@@ -21,7 +21,8 @@ export interface ArtifactsTreeEntry {
   name: string;
   path?: string;
   mode: string;
-  type: "blob" | "tree" | "commit";
+  /** The provider also names executables, symlinks and submodules here; `mode` is authoritative. */
+  type: string;
   hash: string;
 }
 
@@ -35,15 +36,16 @@ export interface ArtifactsCommitMetadata {
   treeHash: string;
   parents: string[];
   message: string;
-  author?: { name: string; email: string };
-  committer?: { name: string; email: string };
-  authoredAt?: number;
-  committedAt?: number;
+  author: { name: string; email: string };
+  committer: { name: string; email: string };
+  /** Seconds since the Unix epoch. */
+  authoredAt: number;
+  committedAt: number;
 }
 
 export interface ArtifactsListRefsResult {
   /** The symbolic HEAD target and its id, or null for an unborn repository. */
-  head?: { target: string; hash: string } | null;
+  head?: { target: string; hash: string | null } | null;
   refs: Array<{ name: string; shortName?: string; kind?: string; hash: string; peeledHash?: string }>;
   cursor?: string | null;
 }
@@ -57,6 +59,8 @@ export interface ArtifactsRepoHandle extends Disposable {
   readCommit(hash: string): Promise<ArtifactsCommitMetadata | null>;
   /** Accepts a tree or commit id (a commit resolves to its root tree). */
   readTree(hash: string): Promise<ArtifactsTreeEntry[] | null>;
+  /** Null for a missing object or a non-blob. */
+  readBlob(hash: string): Promise<Blob | null>;
 }
 
 export interface ArtifactsBinding {

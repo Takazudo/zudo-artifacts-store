@@ -35,8 +35,8 @@ not rename them or add lifecycle scripts. CI also runs `pnpm format:md:check`.
 
 ## Testing tiers
 
-1. **Unit** (`test/unit`): pure functions, the state machine and the in-memory
-   store. No network.
+1. **Unit** (`test/unit`): pure functions, preparing and pushing against the
+   in-memory remote, and a repository written by the published 0.1.1. No network.
 2. **Boundary** (`test/boundary`): the built package as a consumer sees it.
 3. **Git conformance** (`test/unit/git/`, `test/unit/conformance-*.test.ts`):
    both transports push to the real `git http-backend` on a loopback port
@@ -50,8 +50,8 @@ not rename them or add lifecycle scripts. CI also runs `pnpm format:md:check`.
 4. **Consumers on the built output** (`test/boundary/`):
    - `worker-fixture.test.ts` runs `test/fixtures/worker/worker.mjs` in
      `wrangler dev` with the **local Artifacts simulator** (no `remote`, no
-     account, loopback only), delivers through the Worker transport, loses a
-     response and reconciles it, then clones and fscks with real Git.
+     account, loopback only), commits through the Worker transport, loses a
+     response and recovers it, reads files back, then clones and fscks with real Git.
    - `node-fixture.test.ts` runs `test/fixtures/node/consumer.mjs` in plain
      Node and checks that the native and Worker transports produce identical
      commit ids.

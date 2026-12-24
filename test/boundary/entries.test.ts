@@ -82,8 +82,10 @@ describe("package exports", () => {
   it("imports cleanly at runtime", async () => {
     const main = await import(join(dist, "index.js"));
     expect(typeof main.checkPortablePath).toBe("function");
+    // Shared helpers stay internal.
+    for (const name of ["clampBudget", "checkFileRecord", "remoteTreeEntry", "TreeEditor", "readRemote"]) expect(main).not.toHaveProperty(name);
     const testing = await import(join(dist, "testing/index.js"));
-    expect(typeof testing.createMemoryDeliveryStore).toBe("function");
+    expect(typeof testing.createMemoryGitRemote).toBe("function");
     await import(join(dist, "node/index.js"));
   });
 

@@ -9,7 +9,7 @@ fixtures, docs, issues, commit messages or CI output. Describe consumers by role
 ## Read first
 
 - `docs/architecture.md` is the contract: API surface, the app/library boundary,
-  entry points, the transport decision and the delivery state machine. Change it
+  entry points, the transport decision and the commit contract. Change it
   in the same PR as any API change.
 - `docs/development.md` covers commands, toolchain pins and testing tiers.
 
@@ -21,7 +21,7 @@ fixtures, docs, issues, commit messages or CI output. Describe consumers by role
 - `src/node/` may use `node:` built-ins and the `git` CLI. Nothing outside it may
   import it.
 - The package never decides retention, authorization, autosave timing, or which
-  application events become checkpoints. Those belong to the application.
+  application events become commits. Those belong to the application.
 - Never force-push in any transport, never build a commit from anything but the
   captured inputs, and never resend a dispatched push without reconciling it.
 - Ordinary tests use no network, credentials or live Cloudflare resources.

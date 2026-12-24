@@ -10,7 +10,7 @@ import type {
 
 export const ZERO_OBJECT_ID: GitObjectId = "0000000000000000000000000000000000000000";
 const OBJECT_ID = /^[0-9a-f]{40}$/;
-const AGENT = "agent=zudo-artifacts-store/0.1";
+const AGENT = "agent=zudo-artifacts-store/0.2";
 /** Upper bound of an advertisement or report body; a larger answer is treated as malformed. */
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
@@ -153,7 +153,7 @@ class HttpFailure extends Error {
  * The dependency-free Worker transport: Git smart HTTP receive-pack,
  * protocol v1, `report-status`, a version 2 pack without deltas, and one ref
  * update with the expected old value. It never forces and never sends a
- * deletion of the checkpoint branch.
+ * deletion of `refs/heads/main`.
  */
 export function createSmartHttpTransport(options: SmartHttpTransportOptions = {}): GitTransport {
   const fetchImpl = options.fetch ?? ((input, init) => fetch(input, init));
@@ -165,7 +165,7 @@ export function createSmartHttpTransport(options: SmartHttpTransportOptions = {}
   const endpoint = (repository: RepositoryIdentity, path: string) => `${repository.remote.replace(/\/+$/, "")}/${path}`;
   const headers = (credential: TransportCredential, extra: Record<string, string> = {}) => ({
     authorization: `Bearer ${credential.token}`,
-    "user-agent": "zudo-artifacts-store/0.1",
+    "user-agent": "zudo-artifacts-store/0.2",
     ...extra,
   });
   const deadline = (signal: AbortSignal | undefined) => {

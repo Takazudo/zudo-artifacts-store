@@ -36,7 +36,7 @@ export function canonicalDigest(value: JsonValue): Promise<Sha256Hex> {
 }
 
 /**
- * The `snapshotDigest` of a delivery intent: `canonicalDigest` of the captured
+ * The value of the `Zas-Snapshot` trailer: `canonicalDigest` of a snapshot
  * manifest, typed so callers need no cast to `JsonValue`. Optional properties
  * must be omitted, not set to `undefined`.
  */

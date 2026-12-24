@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -34,7 +34,11 @@ function gitRoot(bytes: Map<string, Uint8Array>, manifest: SnapshotManifestV1, m
   const all = new Map(bytes);
   all.set(".zudo-artifacts/assets.json", encodeAssetManifest(manifest.assets));
   rmSync(env.GIT_INDEX_FILE, { force: true });
-  const lines = [...all].map(([path, data]) => `${modes[path] ?? "100644"} ${git(["hash-object", "-w", "--stdin"], data)}\t${path}\0`).join("");
+  // One process for all blobs: starting git once per file takes a minute for the large tree.
+  const dir = mkdtempSync(join(repo, "blobs-"));
+  const files = [...all.values()].map((data, index) => { const file = join(dir, String(index)); writeFileSync(file, data); return file; });
+  const ids = git(["hash-object", "-w", "--no-filters", "--stdin-paths"], `${files.join("\n")}\n`).split("\n");
+  const lines = [...all.keys()].map((path, index) => `${modes[path] ?? "100644"} ${ids[index]}\t${path}\0`).join("");
   git(["update-index", "-z", "--index-info"], lines);
   return git(["write-tree"]);
 }
@@ -118,7 +122,7 @@ describe("materializeTree", () => {
     await expect(materializeTree(manifest, source)).resolves.toBeDefined();
   });
 
-  it("enforces the delivery budget", async () => {
+  it("enforces the push budget", async () => {
     const files = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`dir/${i}.md`, `${i}`]));
     const { manifest, source } = snapshot(files);
     await expect(materializeTree(manifest, source, { budget: { maxEntriesPerFolder: 20 } }))

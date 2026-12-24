@@ -1,5 +1,6 @@
-import { createSha1, fromHex } from "../hash.js";
+import { createSha1, fromHex, toHex } from "../hash.js";
 import type { FileMode, GitObjectId } from "../snapshot.js";
+import type { RemoteTreeEntry } from "../repository-binding.js";
 import type { EncodedGitObject } from "../transport.js";
 
 const encoder = new TextEncoder();
@@ -18,6 +19,15 @@ export function hashObject(type: GitObjectType, content: Uint8Array): GitObjectI
 
 export function encodeBlob(bytes: Uint8Array): EncodedGitObject {
   return { id: hashObject("blob", bytes), type: "blob", content: bytes };
+}
+
+/**
+ * The Git object id of file content. An application stores it with the
+ * version a writer started from and passes it as an `expect` entry of a
+ * change set.
+ */
+export function gitBlobId(bytes: Uint8Array): GitObjectId {
+  return hashObject("blob", bytes);
 }
 
 /** One entry of a Git tree. Directories use mode "40000". */
@@ -94,6 +104,31 @@ export function encodeTree(entries: readonly GitTreeEntry[]): EncodedGitObject {
   let offset = 0;
   for (const part of parts) { content.set(part, offset); offset += part.length; }
   return { id: hashObject("tree", content), type: "tree", content };
+}
+
+/** Reads the entries of raw tree content, whatever their modes. */
+export function decodeTree(content: Uint8Array): Array<{ mode: string; name: string; id: GitObjectId }> {
+  const entries: Array<{ mode: string; name: string; id: GitObjectId }> = [];
+  const decoder = new TextDecoder();
+  let offset = 0;
+  while (offset < content.length) {
+    const space = content.indexOf(0x20, offset);
+    const nul = content.indexOf(0, space);
+    if (space === -1 || nul === -1 || nul + 21 > content.length) throw new TypeError("malformed-tree");
+    entries.push({
+      mode: decoder.decode(content.subarray(offset, space)),
+      name: decoder.decode(content.subarray(space + 1, nul)),
+      id: toHex(content.subarray(nul + 1, nul + 21)),
+    });
+    offset = nul + 21;
+  }
+  return entries;
+}
+
+/** The entry kind follows from the mode; directories are always written as `40000`. */
+export function remoteTreeEntry(name: string, mode: string, id: GitObjectId): RemoteTreeEntry {
+  const canonical = mode.replace(/^0+/, "");
+  return { name, mode: canonical, type: canonical === "40000" ? "tree" : canonical === "160000" ? "commit" : "blob", id };
 }
 
 /** The empty tree, which Git hard-codes as 4b825dc6…. */

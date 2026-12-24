@@ -1,8 +1,8 @@
-import { parseCommitHeader } from "../git/commit.js";
-import { hashObject } from "../git/objects.js";
+import { decodeCommit, parseCommitHeader } from "../git/commit.js";
+import { decodeTree, hashObject, remoteTreeEntry } from "../git/objects.js";
 import { concatBytes, FLUSH_PKT, parsePktLines, pktLine, pktText } from "../git/pkt-line.js";
 import { createSha1, toHex } from "../hash.js";
-import type { RemoteObjectReader, RemoteTreeEntry } from "../repository-binding.js";
+import type { RemoteObjectReader } from "../repository-binding.js";
 import { REPOSITORY_BRANCH, type RepositoryIdentity } from "../repository.js";
 import type { GitObjectId } from "../snapshot.js";
 import type { EncodedGitObject, TransportCredential } from "../transport.js";
@@ -153,22 +153,6 @@ export function createMemoryGitRemote(options: MemoryGitRemoteOptions = {}): Mem
     return objects;
   }
 
-  function treeEntries(content: Uint8Array): Array<{ mode: string; name: string; id: GitObjectId }> {
-    const entries: Array<{ mode: string; name: string; id: GitObjectId }> = [];
-    let offset = 0;
-    while (offset < content.length) {
-      const space = content.indexOf(0x20, offset);
-      const nul = content.indexOf(0, space);
-      entries.push({
-        mode: new TextDecoder().decode(content.subarray(offset, space)),
-        name: new TextDecoder().decode(content.subarray(space + 1, nul)),
-        id: toHex(content.subarray(nul + 1, nul + 21)),
-      });
-      offset = nul + 21;
-    }
-    return entries;
-  }
-
   /** Every object reachable from `head` must exist, stopping at commits already reachable from `stop`. */
   function connected(lookup: (id: GitObjectId) => EncodedGitObject | undefined, head: GitObjectId, stop: GitObjectId | null): boolean {
     const seen = new Set<GitObjectId>();
@@ -183,7 +167,7 @@ export function createMemoryGitRemote(options: MemoryGitRemoteOptions = {}): Mem
         const { tree, parents } = parseCommitHeader(object.content);
         pending.push(tree, ...parents);
       } else if (object.type === "tree") {
-        for (const entry of treeEntries(object.content)) pending.push(entry.id);
+        for (const entry of decodeTree(object.content)) pending.push(entry.id);
       }
     }
     return true;
@@ -304,19 +288,22 @@ export function createMemoryGitRemote(options: MemoryGitRemoteOptions = {}): Mem
   };
 
   const reader: RemoteObjectReader = {
+    readHead: async (repository) => repo(repository.name).refs.get(REPOSITORY_BRANCH) ?? null,
     async readCommit(repository, id) {
       const object = repos.get(repository.name)?.objects.get(id);
       if (!object || object.type !== "commit") return null;
-      return parseCommitHeader(object.content);
+      return decodeCommit(object.content);
     },
     async readTree(repository, id) {
       const objects = repos.get(repository.name)?.objects;
       let object = objects?.get(id);
       if (object?.type === "commit") object = objects?.get(parseCommitHeader(object.content).tree);
       if (!object || object.type !== "tree") return null;
-      return treeEntries(object.content).map((entry): RemoteTreeEntry => ({
-        name: entry.name, mode: entry.mode, id: entry.id, type: entry.mode === "40000" ? "tree" : entry.mode === "160000" ? "commit" : "blob",
-      }));
+      return decodeTree(object.content).map((entry) => remoteTreeEntry(entry.name, entry.mode, entry.id));
+    },
+    async readBlob(repository, id) {
+      const object = repos.get(repository.name)?.objects.get(id);
+      return object?.type === "blob" ? object.content : null;
     },
   };
 

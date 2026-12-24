@@ -1,71 +1,78 @@
 // Worker consumer fixture: imports only the built default and testing entries, as a Worker application would.
 import {
-  createBindingObjectReader, createSmartHttpTransport, ensureRepository, issueToken, runDeliverySlice, sha256Hex, snapshotManifestDigest,
+  checkPrepared, createBindingObjectReader, createSmartHttpTransport, ensureRepository, gitBlobId, issueToken, prepareCommits, pushPrepared,
+  readCommittedFile, readHead, sha256Hex, walkCommits,
 } from "../../../dist/index.js";
-import { createMemoryDeliveryStore, faultInjectingTransport } from "../../../dist/testing/index.js";
+import { faultInjectingTransport } from "../../../dist/testing/index.js";
 
 const encoder = new TextEncoder();
 const signature = { name: "Checkpoint Writer", email: "writer@users.noreply.invalid", timestamp: 1766102400 };
 
-async function capture(files) {
-  const bytes = new Map();
-  const entries = [];
-  for (const [path, text] of Object.entries(files)) {
-    const data = encoder.encode(text);
-    bytes.set(path, data);
-    entries.push({ path, mode: "100644", byteLength: data.length, sha256: await sha256Hex(data) });
-  }
-  const manifest = {
-    schema: "zudo-artifacts-store/snapshot", version: 1, files: entries,
-    assets: { schema: "zudo-artifacts-store/asset-manifest", version: 1, assets: [{ id: "asset-1", path: "assets/図.png", byteLength: 3, sha256: await sha256Hex(new Uint8Array([1, 2, 3])), mediaType: "image/png" }] },
-  };
-  return { manifest, bytes, digest: await snapshotManifestDigest(manifest) };
+async function record(text) {
+  const data = encoder.encode(text);
+  return { mode: "100644", byteLength: data.length, sha256: await sha256Hex(data) };
 }
 
+async function full(files) {
+  return {
+    kind: "full",
+    manifest: {
+      schema: "zudo-artifacts-store/snapshot", version: 1,
+      files: await Promise.all(Object.entries(files).map(async ([path, text]) => ({ path, ...await record(text) }))),
+      assets: { schema: "zudo-artifacts-store/asset-manifest", version: 1, assets: [{ id: "asset-1", path: "assets/図.png", byteLength: 3, sha256: await sha256Hex(new Uint8Array([1, 2, 3])), mediaType: "image/png" }] },
+    },
+    files: { read: async ({ path }) => encoder.encode(files[path]) },
+  };
+}
+
+const commit = (n, content) => ({
+  operationId: `op-${n}`, content, author: signature, committer: { ...signature, name: "zudo-artifacts-store" },
+  message: `保存 ${n}`, trailers: [{ key: "App-Version", value: String(n) }],
+});
+
 async function scenario(env, name) {
-  const repo = await ensureRepository(env.ARTIFACTS, name);
-  const repository = { namespace: "default", name, generation: 0, remote: repo.remote, branch: "main" };
-  const store = createMemoryDeliveryStore();
-  const captured = new Map();
-  const snapshots = { load: async (intent) => {
-    const snapshot = captured.get(intent.snapshotRef);
-    return { manifest: snapshot.manifest, files: { read: async (file) => snapshot.bytes.get(file.path) } };
-  } };
-  const destinations = { resolve: async () => ({ repository, credential: await issueToken(env.ARTIFACTS, name, "write", 600) }) };
+  const { remote: url } = await ensureRepository(env.ARTIFACTS, name);
+  const repository = { namespace: "default", name, generation: 0, remote: url, branch: "main" };
   const transport = faultInjectingTransport(createSmartHttpTransport());
   const remote = createBindingObjectReader(env.ARTIFACTS);
-  let sequence = 0;
-  const enqueue = async (files) => {
-    sequence += 1;
-    const snapshot = await capture(files);
-    captured.set(`snap-${sequence}`, snapshot);
-    store.enqueue({
-      operationId: `op-${sequence}`, repositoryKey: name, destinationGeneration: 0, sequence, ownershipScope: "scope", aggregateId: name,
-      sourceRevision: `rev-${sequence}`, snapshotRef: `snap-${sequence}`, snapshotDigest: snapshot.digest, author: signature,
-      committer: { ...signature, name: "zudo-artifacts-store" }, message: `チェックポイント ${sequence}`, trailers: [{ key: "Checkpoint-Id", value: `cp-${sequence}` }],
-    });
+  const unborn = await readHead(remote, repository);
+  const prepare = async (...commits) => {
+    const result = await prepareCommits({ repository, base: await readHead(remote, repository), commits, remote });
+    if (result.kind !== "prepared") throw new Error(`changed: ${result.paths}`);
+    return result.prepared;
   };
-  const slice = () => runDeliverySlice({ store, transport, snapshots, destinations, remote, now: Date.now, maxMs: 20000, maxRepositories: 5, leaseMs: 60000 });
-  const actions = [];
-  await enqueue({ "README.md": "# 日本語\n", "ノート/一.md": "一\n" });
-  await enqueue({ "README.md": "# 日本語\n", "ノート/一.md": "一\n", "ノート/二.md": "二\n" });
-  actions.push(...(await slice()).entries.map((e) => e.action));
-  await enqueue({ "README.md": "# 日本語 (edited)\n", "ノート/一.md": "一\n", "ノート/二.md": "二\n" });
+  const push = async (prepared) => pushPrepared(prepared, { transport, remote, credential: await issueToken(env.ARTIFACTS, name, "write", 600) });
+
+  const long = "長い段落。\n\n".repeat(20000);
+  const chain = await prepare(
+    commit(1, await full({ "README.md": "# 日本語\n", "ノート/一.md": "一\n" })),
+    commit(2, await full({ "README.md": "# 日本語\n", "ノート/一.md": "一\n", "ノート/二.md": "二" })),
+  );
+  const results = [(await push(chain)).kind];
+  const single = await prepare(commit(3, await full({ "README.md": long, "ノート/一.md": "一\n", "ノート/二.md": "二" })));
+  const absent = await checkPrepared(single, { remote });
   transport.inject({ kind: "lose-response" });
-  actions.push(...(await slice()).entries.map((e) => e.action));
-  actions.push(...(await slice()).entries.map((e) => e.action));
-  const handle = await env.ARTIFACTS.get(name);
-  const refs = await handle.listRefs();
-  const read = await issueToken(env.ARTIFACTS, name, "read", 300);
-  const sent = transport.pushes.map((push) => [...push.objects].map((object) => object.type));
+  results.push((await push(single)).kind, await checkPrepared(single, { remote }));
+  const again = await push(single);
+  results.push(again.kind, again.receipt.recovered);
+  const edit = await prepare(commit(4, {
+    kind: "changes", expect: [{ path: "ノート/一.md", id: gitBlobId(encoder.encode("一\n")) }],
+    changes: [{ path: "ノート/一.md", file: await record("一 (編集)") }, { path: "README.md", delete: true }],
+    files: { read: async () => encoder.encode("一 (編集)") },
+  }));
+  results.push((await push(edit)).kind);
+
+  const read = (id, path, text) => sha256Hex(text).then((sha256) => readCommittedFile({ remote, repository, commit: id, path, sha256 }))
+    .then((bytes) => new TextDecoder().decode(bytes) === text);
+  const walk = await walkCommits({ remote, repository, from: edit.head, until: chain.commits[0].commit });
   return {
-    actions,
-    receipts: [1, 2, 3].map((n) => store.job(`op-${n}`)?.receipt),
-    head: refs.head?.hash ?? null,
-    storedHead: store.head(name),
-    remote: repo.remote,
-    readToken: read.token,
-    sent,
+    unborn, absent, results,
+    commits: [...chain.commits, ...single.commits, ...edit.commits].map((c) => c.commit),
+    head: await readHead(remote, repository),
+    readBack: [await read(chain.head, "ノート/二.md", "二"), await read(single.head, "README.md", long)],
+    walk, remote: url,
+    readToken: (await issueToken(env.ARTIFACTS, name, "read", 300)).token,
+    sent: transport.pushes.map((request) => [...request.objects].map((object) => object.type)),
   };
 }
 

@@ -1,9 +1,9 @@
 import { canonicalJson } from "./canonical.js";
 import { ArtifactsStoreError } from "./errors.js";
+import { checkFileRecord, checkPath, clampBudget, invalid, readVerified, SHA256 } from "./files.js";
 import { encodeBlob, encodeTree, type GitTreeEntry } from "./git/objects.js";
-import { createSha256 } from "./hash.js";
-import { ARTIFACTS_PROVIDER_LIMITS, DEFAULT_DELIVERY_BUDGET, type DeliveryBudget } from "./limits.js";
-import { checkPortablePath, pathCollisionKey } from "./paths.js";
+import { DEFAULT_PUSH_BUDGET, type PushBudget } from "./limits.js";
+import { pathCollisionKey } from "./paths.js";
 import {
   DEFAULT_ASSET_MANIFEST_PATH, type AssetManifestV1, type FileMode, type GitObjectId, type JsonValue,
   type SnapshotByteSource, type SnapshotFile, type SnapshotManifestV1,
@@ -26,36 +26,10 @@ export interface MaterializedTree {
   entries: MaterializedEntry[];
 }
 
-const SHA256 = /^[a-f0-9]{64}$/u;
 const encoder = new TextEncoder();
 
-function invalid(message: string): never {
-  throw new ArtifactsStoreError("invalid-input", message);
-}
-
-function checkPath(path: unknown, budget: DeliveryBudget, label: string): string {
-  const result = checkPortablePath(path, budget);
-  if (!result.ok) invalid(`${label}:${result.problem}`);
-  return result.path;
-}
-
-/** Merges overrides over the defaults; provider-backed values can be lowered, never raised past the provider limits. */
-function clampBudget(overrides: Partial<DeliveryBudget> = {}): DeliveryBudget {
-  const merged: DeliveryBudget = { ...DEFAULT_DELIVERY_BUDGET, ...overrides };
-  for (const [key, value] of Object.entries(merged)) {
-    if (!Number.isSafeInteger(value) || value <= 0) invalid(`budget-${key}`);
-  }
-  return {
-    ...merged,
-    maxPackBytes: Math.min(merged.maxPackBytes, ARTIFACTS_PROVIDER_LIMITS.maxPushBytes),
-    maxObjectsPerPush: Math.min(merged.maxObjectsPerPush, ARTIFACTS_PROVIDER_LIMITS.maxObjectsPerPush),
-    maxFileBytes: Math.min(merged.maxFileBytes, ARTIFACTS_PROVIDER_LIMITS.maxFileBytes),
-    maxEntriesPerFolder: Math.min(merged.maxEntriesPerFolder, ARTIFACTS_PROVIDER_LIMITS.maxEntriesPerFolder),
-  };
-}
-
 /** Validates an asset manifest and returns it with assets in canonical (id) order. */
-export function normalizeAssetManifest(manifest: AssetManifestV1, budget: DeliveryBudget = DEFAULT_DELIVERY_BUDGET): AssetManifestV1 {
+export function normalizeAssetManifest(manifest: AssetManifestV1, budget: PushBudget = DEFAULT_PUSH_BUDGET): AssetManifestV1 {
   if (manifest?.schema !== "zudo-artifacts-store/asset-manifest" || manifest.version !== 1 || !Array.isArray(manifest.assets)) {
     invalid("asset-manifest-shape");
   }
@@ -109,7 +83,7 @@ interface Directory {
 export async function materializeTree(
   manifest: SnapshotManifestV1,
   source: SnapshotByteSource,
-  options: { budget?: Partial<DeliveryBudget> } = {},
+  options: { budget?: Partial<PushBudget> } = {},
 ): Promise<MaterializedTree> {
   const budget = clampBudget(options.budget);
   if (manifest?.schema !== "zudo-artifacts-store/snapshot" || manifest.version !== 1 || !Array.isArray(manifest.files)) {
@@ -130,10 +104,7 @@ export async function materializeTree(
   const planned: Array<{ path: string; mode: FileMode; file: SnapshotFile | null }> = [];
   for (const file of manifest.files) {
     const path = checkPath(file.path, budget, "file-path");
-    if (file.mode !== "100644" && file.mode !== "100755") invalid("file-mode");
-    if (!Number.isSafeInteger(file.byteLength) || file.byteLength < 0) invalid("file-byte-length");
-    if (file.byteLength > budget.maxFileBytes) invalid(`file-too-large:${path}`);
-    if (typeof file.sha256 !== "string" || !SHA256.test(file.sha256)) invalid("file-sha256");
+    checkFileRecord(path, file, budget);
     planned.push({ path, mode: file.mode, file });
   }
   planned.push({ path: assetPath, mode: "100644", file: null });
@@ -147,16 +118,7 @@ export async function materializeTree(
   const blobs = new Map<GitObjectId, EncodedGitObject>();
   const entries: MaterializedEntry[] = [];
   for (const { path, mode, file } of planned) {
-    let bytes: Uint8Array;
-    if (file === null) {
-      bytes = assetBytes;
-    } else {
-      bytes = await source.read(file);
-      if (!(bytes instanceof Uint8Array) || bytes.byteLength !== file.byteLength) {
-        throw new ArtifactsStoreError("integrity", `file-size-mismatch:${path}`);
-      }
-      if (createSha256().update(bytes).hex() !== file.sha256) throw new ArtifactsStoreError("integrity", `file-hash-mismatch:${path}`);
-    }
+    const bytes = file === null ? assetBytes : await readVerified(source, file);
     const blob = encodeBlob(bytes);
     blobs.set(blob.id, blob);
     entries.push({ path, type: "blob", mode, id: blob.id });
