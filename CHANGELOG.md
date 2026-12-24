@@ -10,6 +10,22 @@ minor release may contain breaking changes; they are always listed under
 
 ### Added
 
+### Changed
+
+### Deprecated
+
+### Removed
+
+### Fixed
+
+### Security
+
+### Breaking
+
+## 0.2.0 (2026-12-24)
+
+### Added
+
 - `prepareCommits`, `pushPrepared` and `checkPrepared`: build commits from frozen
   inputs, push them once and prove whether they landed. One save is one commit;
   an import is a chain of commits in one push.
@@ -25,12 +41,6 @@ minor release may contain breaking changes; they are always listed under
 - The reserved trailer `Zas-Changes`.
 - A page about [moving from 0.1](https://github.com/Takazudo/zudo-artifacts-store/blob/main/docs/moving-from-0.1.md).
 
-### Changed
-
-### Deprecated
-
-### Removed
-
 ### Fixed
 
 - `createBindingObjectReader` reports an executable file as a `blob`. It passed on
@@ -39,8 +49,6 @@ minor release may contain breaking changes; they are always listed under
   the head is still unchanged. It said `refused` before, although such a push can
   still land.
 - `createBindingObjectReader` follows the pages of a long ref list.
-
-### Security
 
 ### Breaking
 
@@ -58,6 +66,12 @@ minor release may contain breaking changes; they are always listed under
   `DEFAULT_PUSH_BUDGET`.
 - `RemoteObjectReader` has two more required methods, `readCommit` returns more
   fields, and `ArtifactsRepoHandle` needs `readBlob`.
+- `RemoteObjectReader.readTree` must return every entry of the directory, with the
+  mode `40000` for directories. A tree that doesn't match its id is refused.
+- `ArtifactsCommitMetadata` requires `author`, `committer`, `authoredAt` and
+  `committedAt`. `ArtifactsTreeEntry.type` is a `string`, and the head hash in
+  `ArtifactsListRefsResult` can be `null`.
+- An application trailer named `Zas-Changes` is refused.
 
 Repositories written by 0.1 are read and continued without a change.
 
