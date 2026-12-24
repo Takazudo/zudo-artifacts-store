@@ -4,6 +4,12 @@ description: Track published changes to Artifacts Store.
 sidebar_position: 4
 ---
 
+## 0.2.0 (2026-12-24)
+
+Applications now wait for a confirmed commit instead of queueing a background copy. `prepareCommits`, `pushPrepared` and `checkPrepared` replace the delivery queue. A commit can change single files, and saved files can be read back with their checksum.
+
+This release is not compatible with 0.1. Repositories written by 0.1 stay as they are. See [Moving from 0.1](https://github.com/Takazudo/zudo-artifacts-store/blob/main/docs/moving-from-0.1.md).
+
 ## 0.1.1 (2026-12-23)
 
 Corrects the README shown on npm, which said the package was not published yet. The library code is unchanged.

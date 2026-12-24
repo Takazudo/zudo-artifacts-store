@@ -1,50 +1,64 @@
 ---
-title: Delivery and recovery
-description: Recover from a missing push response without duplicating commits.
+title: Saving and recovery
+description: Report a save only once its commit exists, and recover from a missing answer.
 sidebar_position: 1
 ---
 
-A writer saves revision 7, then continues typing while offline. When the queue runs, the commit must still contain revision 7. Ordinary edits and autosaves stay in the application database and never write to Git.
+Work in progress, such as autosaves, stays in the application database. When a writer saves, the application makes one commit and says "saved" once that commit is known to exist.
 
-## Capture once
+## Save in five steps
 
-1. Authorize the writer and check the revision in an application-owned transaction.
-2. Persist the immutable snapshot and a durable `DeliveryIntent` together. Give the operation a unique ID, a sequence increasing within its repository, and fixed authorship and timestamps. Pin the manifest with `snapshotManifestDigest`.
-3. Commit the transaction before reporting a saved checkpoint. Schedule delivery separately. If either write fails, roll both back.
+1. Authorize the writer. Allow one save at a time for each repository.
+2. Freeze the inputs in the database: the content or its digests, the message, the author and the time. Then call `prepareCommits` with the last known head as `base`.
+3. Store `prepared.head` as the intended commit before you push. A lost answer can only be settled if you know what you were waiting for.
+4. Call `pushPrepared`.
+5. On `committed`, record the commit, move your head and delete the work in progress that it contains, all in one transaction.
 
-## Deliver in order
+An import of older versions is the same operation with several commits. `prepared.commits` may hold fewer than you asked for. Prepare the rest on top of `prepared.head` after the push.
 
-Run `runDeliverySlice` from a background job. Its store leases the front of each queue. Load only captured bytes. One push can carry a linear chain on `refs/heads/main`, with one receipt per intent. A lease token fences late writes. A missing destination leaves the work queued.
+## Handle each result
 
-## Recover a lost response
+| Result of `pushPrepared` | Meaning and next action |
+| --- | --- |
+| `committed` | The commit is in the repository. |
+| `diverged` | The branch has moved somewhere else and nothing was overwritten. Read the head before you decide. |
+| `refused` | This attempt had no effect. `errorClass` tells a full repository from an expired token. Fix the cause and push again. |
+| `unknown` | The push may still land. Keep the save pending and check again later. |
 
-A timeout after dispatch leaves the result unknown. Keep the UI pending while the next slice checks the remote. Push events can wake the job but cannot prove success.
+After `unknown`, or if the process itself stopped, look at the commit you stored:
 
 ```ts
-import { deliveryStatus } from "@takazudo/zudo-artifacts-store";
+import {
+  checkPrepared, type PushTarget, type RemoteObjectReader,
+} from "@takazudo/zudo-artifacts-store";
 
-if (deliveryStatus("unknown", true) !== "delivery-pending") {
-  throw new Error("Keep the checkpoint pending");
+export async function resume(
+  target: PushTarget, remote: RemoteObjectReader,
+) {
+  switch (await checkPrepared(target, { remote })) {
+    case "committed": return "record the commit";
+    case "absent": return "push the same commit again";
+    case "diverged": return "stop and look at the repository";
+    case "unknown": return "ask again later";
+  }
 }
 ```
 
-| Remote observation | Next action |
-| --- | --- |
-| Intended chain present | Recover receipts and advance the stored head. |
-| Still at the expected parent, chain absent | Schedule a retry with the same inputs. |
-| Unexpected history | Stop on conflict. Inspect the destination and resolve ownership before operator retry. |
-| Inconclusive read | Leave the result unknown. Reconcile again before resending. |
+To send a commit again, build it from the same frozen inputs and push it unchanged. If an earlier push arrived after all, `pushPrepared` finds it and returns `committed`. Never build it from newer content, and never force-push.
 
-Never force-push. If one repository fills up, the app can rotate to a new generation and replay history from retained inputs and receipts. Account capacity requires operator action across repositories.
+Tell the writer that a save failed only after a `refused` with no earlier `unknown` for the same commit. That earlier push may still land.
 
-## Rehearse the failure
+## Change single files
 
-In the [quick start](../getting-started/quick-start.mdx), replace the first `await deliver();` with the following. The test remote accepts the push but drops its response. The second slice should recover the receipt without a second push.
+With `kind: "changes"`, a commit writes and deletes some files and keeps all others. List every path the writer touched in `expect`, with the blob ID they started from, or `null` for a new file. A path you leave out is overwritten without a question. If somebody else changed one of them, you get `changed` with the paths instead of a commit.
+
+## Rehearse a lost answer
+
+In the [quick start](../getting-started/quick-start.mdx), replace the two lines that start at `const outcome` with the following. The remote accepts the first push but drops its answer. The second call finds the commit there and doesn't push it again.
 
 ```ts
-remote.inject({ kind: "drop-response" });
-await deliver();
-if (store.job("save-1")?.state !== "unknown") throw new Error();
-await deliver();
-if (remote.pushCount("note") !== 1) throw new Error();
+git.inject({ kind: "drop-response" });
+if ((await push()).kind !== "unknown") throw new Error();
+if ((await push()).kind !== "committed") throw new Error();
+if (git.pushCount("note") !== 1) throw new Error();
 ```

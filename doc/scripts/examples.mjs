@@ -6,7 +6,8 @@ const snippets = route => [...readFileSync("src/content/docs/" + route + ".mdx",
   .matchAll(/```ts\n([^]*?)```/g)].map(match => match[1]);
 const [quick] = snippets("getting-started/quick-start");
 const [status, recovery] = snippets("guides/delivery");
-const retry = quick.replace("await deliver();", recovery);
+const saved = quick.match(/const outcome = await push\(\);\n.*\n/)[0];
+const retry = quick.replace(saved, recovery);
 assert.notEqual(quick, retry);
 const dir = mkdtempSync(".examples-");
 try {

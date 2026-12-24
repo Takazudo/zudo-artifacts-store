@@ -7,7 +7,7 @@ const install = "```sh\nnpm install @takazudo/zudo-artifacts-store\n```";
 export default defineConfig(
   zudoDoc({
     siteName: "Artifacts Store",
-    siteDescription: "Save explicit checkpoints as Git commits in Cloudflare Artifacts. Keep drafts in your database and deliver history in the background.",
+    siteDescription: "Keep saved versions as Git commits in Cloudflare Artifacts, and drafts in your database. A save counts once its commit is confirmed.",
     siteUrl: "https://zudo-artifacts-store.zudolab.dev",
     base: "/",
     githubUrl: "https://github.com/Takazudo/zudo-artifacts-store",
@@ -23,7 +23,7 @@ export default defineConfig(
     },
     home: {
       wide: true,
-      introMarkdown: `Install the package to try a checkpoint in memory. No cloud account is needed.
+      introMarkdown: `Install the package to try a save in memory. No cloud account is needed.
 
 ${install}`,
     },
@@ -31,8 +31,8 @@ ${install}`,
       ja: {
         label: "JA",
         dir: "src/content/docs-ja",
-        description: "下書きはアプリのデータベースに保存し、利用者が明示的に残したチェックポイントだけをバックグラウンドで Cloudflare Artifacts に Git コミットとして記録します。",
-        introMarkdown: `パッケージをインストールして、メモリ上でチェックポイントの配信を試せます。クラウドのアカウントは不要です。
+        description: "保存した版は Cloudflare Artifacts の Git コミットに、下書きはアプリのデータベースに置きます。コミットを確認できた時点で保存完了です。",
+        introMarkdown: `パッケージをインストールして、メモリ上で保存を試せます。クラウドのアカウントは不要です。
 
 ${install}`,
       },

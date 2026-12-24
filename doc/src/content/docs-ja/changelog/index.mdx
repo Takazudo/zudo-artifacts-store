@@ -4,6 +4,12 @@ description: Artifacts Store のリリース内容を確認します。
 sidebar_position: 4
 ---
 
+## 0.2.0 (2026-12-24)
+
+バックグラウンドの配信キューをなくし、アプリがコミットの確定を待つ形に変えました。キューの代わりに `prepareCommits`、`pushPrepared`、`checkPrepared` を使います。一部のファイルだけを変えるコミットと、チェックサム付きの読み戻しにも対応しました。
+
+0.1 とは互換性がありません。0.1 で作ったリポジトリはそのまま使えます。移行の手順は [Moving from 0.1](https://github.com/Takazudo/zudo-artifacts-store/blob/main/docs/moving-from-0.1.md)（英語）をご覧ください。
+
 ## 0.1.1 (2026-12-23)
 
 npm に表示される README が「未公開」のままになっていたため修正しました。ライブラリのコードに変更はありません。

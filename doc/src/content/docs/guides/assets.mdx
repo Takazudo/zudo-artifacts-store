@@ -10,7 +10,7 @@ Use a separate repository per project or post with a shared access policy. Check
 
 ## Keep original bytes
 
-Store immutable versions in private object storage. Commit only the asset manifest at `.zudo-artifacts/assets.json` by default. Include scoped IDs, portable paths, media types, sizes and SHA-256 digests. Keep credentials and signed URLs out of metadata. Use `referencedAssetIds` across retained checkpoints and pending work before garbage collection.
+Store immutable versions in private object storage. Commit only the asset manifest at `.zudo-artifacts/assets.json` by default. Include scoped IDs, portable paths, media types, sizes and SHA-256 digests. Keep credentials and signed URLs out of metadata. Use `referencedAssetIds` across saved versions and work in progress before garbage collection.
 
 ## Export a ZIP
 
