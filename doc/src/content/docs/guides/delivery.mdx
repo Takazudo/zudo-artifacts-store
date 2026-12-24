@@ -22,7 +22,7 @@ An import of older versions is the same operation with several commits. `prepare
 | --- | --- |
 | `committed` | The commit is in the repository. |
 | `diverged` | The branch has moved somewhere else and nothing was overwritten. Read the head before you decide. |
-| `refused` | This attempt had no effect. `errorClass` tells a full repository from an expired token. |
+| `refused` | This attempt had no effect. `errorClass` tells a full repository from an expired token. Fix the cause and push again. |
 | `unknown` | The push may still land. Keep the save pending and check again later. |
 
 After `unknown`, or if the process itself stopped, look at the commit you stored:
@@ -44,11 +44,13 @@ export async function resume(
 }
 ```
 
-To send a commit again, build it from the same frozen inputs and push it unchanged. If an earlier push arrived after all, `pushPrepared` finds it and returns `committed`. Never build it from newer content, and never force-push.
+To send a commit again, build it from the same frozen inputs and push it unchanged. If an earlier push arrived after all, `pushPrepared` finds it and returns `committed`.
+
+Tell the writer that a save failed only after a `refused` with no earlier `unknown` for the same commit. That earlier push may still land. Never build it from newer content, and never force-push.
 
 ## Change single files
 
-With `kind: "changes"`, a commit writes and deletes some files and keeps all others. List every path the writer touched in `expect`, with the blob ID they started from. If somebody else changed one of them, you get `changed` with the paths instead of a commit.
+With `kind: "changes"`, a commit writes and deletes some files and keeps all others. List every path the writer touched in `expect`, with the blob ID they started from, or `null` for a new file. A path you leave out is overwritten without a question. If somebody else changed one of them, you get `changed` with the paths instead of a commit.
 
 ## Rehearse a lost answer
 
