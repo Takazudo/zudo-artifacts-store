@@ -50,24 +50,32 @@ describe("Worker consumer on the local Artifacts simulator", () => {
     sandbox?.dispose();
   });
 
-  it("delivers, reconciles a lost response, and leaves a history real git verifies", async () => {
+  it("commits, recovers a lost response, reads back, and leaves a history real git verifies", async () => {
     const response = await fetch(`${base}/scenario?name=worker-fixture-${Date.now()}`);
     const text = await response.text();
     expect(response.status, text).toBe(200);
     const result = JSON.parse(text);
-    expect(result.actions).toEqual(["delivered", "unknown", "reconciled-present"]);
-    expect(result.head).toBe(result.receipts[2].commit);
-    expect(result.storedHead).toBe(result.head);
-    expect(result.receipts[2].recovered).toBe(true);
-    // The second batch only sends what changed: the edited README blob, the root tree and the commit.
+    expect(result.unborn).toBeNull();
+    expect(result.absent).toBe("absent");
+    expect(result.results).toEqual(["committed", "unknown", "committed", "committed", true, "committed"]);
+    expect(result.head).toBe(result.commits[3]);
+    expect(result.readBack).toEqual([true, true]);
+    // The edited README, the root tree and the commit; the change set also rebuilds one directory.
     expect(result.sent[1].sort()).toEqual(["blob", "commit", "tree"]);
+    expect(result.sent[3].sort()).toEqual(["blob", "commit", "tree", "tree"]);
+    expect(result.walk.complete).toBe(true);
+    expect(result.walk.commits.map((c: { id: string }) => c.id)).toEqual(result.commits.slice(1).reverse());
+    expect(result.walk.commits[0]).toMatchObject({
+      message: "保存 4", author: { name: "Checkpoint Writer", email: "writer@users.noreply.invalid", timestamp: 1766102400 },
+      trailers: [{ key: "App-Version", value: "4" }, { key: "Zas-Operation", value: "op-4" }, { key: "Zas-Changes" }],
+    });
 
     const clone = join(sandbox.root, "clone");
     await sandbox.gitAsync(["-c", `http.extraHeader=Authorization: Bearer ${result.readToken}`, "clone", "--quiet", result.remote, clone]);
     sandbox.git(["fsck", "--strict", "--no-dangling"], { cwd: clone });
-    expect(sandbox.git(["log", "--format=%H", "HEAD"], { cwd: clone }).split("\n")).toEqual(result.receipts.map((r: { commit: string }) => r.commit).reverse());
-    expect(sandbox.git(["log", "-1", "--format=%B", "HEAD"], { cwd: clone })).toContain("Zas-Operation: op-3");
-    expect(sandbox.git(["show", "HEAD:ノート/二.md"], { cwd: clone })).toBe("二");
+    expect(sandbox.git(["log", "--format=%H", "HEAD"], { cwd: clone }).split("\n")).toEqual([...result.commits].reverse());
+    expect(sandbox.git(["show", "HEAD:ノート/一.md"], { cwd: clone })).toBe("一 (編集)");
+    expect(sandbox.git(["-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "HEAD"], { cwd: clone }).split("\n")).toEqual([".zudo-artifacts/assets.json", "ノート/一.md", "ノート/二.md"]);
     expect(sandbox.git(["show", "HEAD:.zudo-artifacts/assets.json"], { cwd: clone })).toContain("図.png");
   }, 60_000);
 });

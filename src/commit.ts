@@ -17,7 +17,7 @@ export interface CommitTrailer {
 }
 
 /**
- * Everything that determines a commit id, captured with the checkpoint.
+ * Everything that determines a commit id, frozen before the first push.
  * Rebuilding from these inputs after any retry yields the same id.
  */
 export interface CommitInputs {
@@ -27,9 +27,9 @@ export interface CommitInputs {
   committer: GitSignature;
   /** Subject plus optional body, already normalized by the application. */
   message: string;
-  /** Application-controlled trailers, e.g. checkpoint id, source revision, actor. */
+  /** Application-controlled trailers, e.g. version number, source revision, actor. */
   trailers: CommitTrailer[];
 }
 
 /** Trailer keys the package itself writes; applications must not reuse them. */
-export const RESERVED_TRAILERS = Object.freeze(["Zas-Operation", "Zas-Snapshot"] as const);
+export const RESERVED_TRAILERS = Object.freeze(["Zas-Operation", "Zas-Snapshot", "Zas-Changes"] as const);

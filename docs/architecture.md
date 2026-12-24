@@ -1,15 +1,17 @@
 # Architecture and contract
 
-Status: **frozen for 0.1.0** (signed off 2026-12-19). Changes after this point need the
-same review and a CHANGELOG entry.
+Status: **0.2.0**. It replaces the background delivery queue of 0.1 with commits that
+the application waits for; see [Moving from 0.1](moving-from-0.1.md). A change to this
+contract needs an independent review and a CHANGELOG entry.
 Platform facts were checked against the Cloudflare documentation on 2026-12-19.
 
 ## Goal
 
-Give Workers applications permanent, Git-backed checkpoint history without making
-editing depend on Git. Editing stays in the application's database. Only an
-explicit checkpoint, captured as an immutable snapshot plus a durable delivery
-intent, ever becomes a Git commit, and delivery happens asynchronously.
+Let a Workers application keep its saved versions in Git, in Cloudflare
+Artifacts, and tell its user "saved" only when the commit is proven to exist.
+Work in progress stays in the application's database. A save becomes one commit,
+built from frozen inputs, pushed and confirmed. Importing older versions is the
+same operation with several commits in one push.
 
 The package is built from two real consumers' requirements:
 
@@ -17,8 +19,7 @@ The package is built from two real consumers' requirements:
   with Markdown, frontmatter, locales and asset records; already exports
   publications with native Git in a container.
 - **A team posting app**: one repository per post, so different posts can have
-  different editors; runs in a Worker with no container; must work unchanged
-  when no Artifacts binding is configured.
+  different editors; runs in a Worker with no container.
 
 Anything only one consumer might need someday is left out.
 
@@ -72,7 +73,7 @@ local development, event subscriptions).
   to queues locally.
 
 The constants live in `src/limits.ts` (`ARTIFACTS_PROVIDER_LIMITS`), next to a
-lower default budget (`DEFAULT_DELIVERY_BUDGET`) that leaves room for pack and
+lower default budget (`DEFAULT_PUSH_BUDGET`) that leaves room for pack and
 tree overhead.
 
 ## Transport decision
@@ -86,7 +87,7 @@ Why:
 
 1. The binding has no write API, so a Worker that wants to push must speak the
    Git protocol itself.
-2. A checkpoint push needs only a small part of Git: loose blob, tree and commit
+2. A push of saved versions needs only a small part of Git: loose blob, tree and commit
    objects, a pack without deltas, one ref update with an expected old value,
    and `report-status`. That is a few hundred lines of Web-standard code
    (`crypto.subtle` or an incremental SHA-1, `CompressionStream("deflate")`,
@@ -99,13 +100,11 @@ Why:
 5. Native Git remains the reference implementation and the right choice on
    hosts that already run Node, so conformance tests compare both.
 
-Only objects the remote does not have are sent. Within a batch, every commit
-after the first sends only objects the earlier commits did not. For the first
-commit, the runner reads the parent tree through an optional
-`RemoteObjectReader` (`createBindingObjectReader(binding)`), descending only
-into directories whose ids differ, and omits unchanged blobs and subtrees.
-Without a reader the first commit sends its whole tree, which Git accepts.
-The native transport instead fetches the parent shallowly (`--depth=1`) and
+Only objects the remote does not have are sent. `prepareCommits` reads the
+parent tree through a `RemoteObjectReader` (`createBindingObjectReader(binding)`),
+descending only into directories whose ids differ, and omits unchanged blobs and
+subtrees. Each later commit of a chain sends only objects the earlier ones did
+not. The native transport also fetches the parent shallowly (`--depth=1`) and
 lets `git push` compute the difference.
 
 **How the Worker transport pushes** (`createSmartHttpTransport`):
@@ -148,8 +147,11 @@ lease option. The remote still checks that the branch has the old value git
 advertised; in the window between the expected-head check and the push the
 only update git can make is a fast-forward, so history is never rewritten.
 Failures are settled with a second `ls-remote`, as in the Worker transport.
+An unchanged head is a refusal only if the remote answered: it rejected the ref
+or returned an HTTP 4xx. After a lost connection it is `uncertain`, because the
+push may still land.
 
-**Proof required before 0.1.0** (tracked by the transport task):
+**What the tests prove about both transports:**
 
 - push one and many chained commits to a local `git http-backend` and to the
   Artifacts local simulator, then `git clone` and `git fsck --strict` the result
@@ -161,7 +163,7 @@ Failures are settled with a second `ls-remote`, as in the Worker transport.
 - trees near the budget: tens of thousands of objects and pushes close to the
   pack size limit;
 - refusal paths: stale expected head, expired token, capacity text, truncated
-  and lost responses.
+  and lost responses, and a push that lands after its connection was lost.
 
 ## Package boundary
 
@@ -173,11 +175,10 @@ Failures are settled with a second `ls-remote`, as in the Worker transport.
 | Git object encoding, deterministic commits, packs | Commit author mapping and message text |
 | Smart HTTP and native Git transports | Authorization of every user action |
 | Repository ensure/info, token issue, presence and delete states | Repository naming (helper optional), namespaces, credentials |
-| Delivery state machine, leases, backoff, reconciliation rules | Database schema and the transaction that captures intents |
-| A `DeliveryStore` port and an in-memory implementation | The production `DeliveryStore` on its database |
-| Bounded, resumable delivery slices | Scheduling (`ctx.waitUntil`, sweep, cron) |
+| Preparing commits, pushing them once, proving what landed | Storing the intended commit first, one push at a time, when to try again |
+| Reading a committed file back, walking the history | The index of versions, and what a version means |
+| Detecting files that changed under a writer | Merging text |
 | Capacity and refusal classification | User-facing copy and recovery UI |
-| `repo.pushed` event normalization and deduplication | Event subscription wiring |
 | Streaming zip export with integrity checks | Who may export, retention, deletion |
 | In-memory binding, remote and fault injection | Product-level browser tests |
 
@@ -199,31 +200,30 @@ is ESM only, has `sideEffects: false`, and ships `.d.ts` files for every entry.
 
 ## Public API
 
-Names marked *(scaffolded)* or *(implemented)* exist now. The transport and
-delivery task changed the frozen surface in the ways listed under
-"Changes after sign-off". The names, signatures and semantics below are
-frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
+A change to the names, signatures or semantics below needs a review and a
+CHANGELOG entry.
 
 ### Snapshot and assets — `src/snapshot.ts`, `src/snapshot-tree.ts`, `src/paths.ts`, `src/canonical.ts`
 
-- `SnapshotManifestV1`, `SnapshotFile`, `AssetManifestV1`, `AssetEntry`
-  *(scaffolded)*. An asset entry is `{ id, path, byteLength, sha256, mediaType,
+- `SnapshotManifestV1`, `SnapshotFile`, `AssetManifestV1`, `AssetEntry`.
+  An asset entry is `{ id, path, byteLength, sha256, mediaType,
   meta? }`; `meta` carries application fields such as dimensions or an
   `excluded` flag and is serialized canonically.
-- `SnapshotByteSource`, `AssetByteSource` *(scaffolded)*: injected readers,
+- `SnapshotByteSource`, `AssetByteSource`: injected readers,
   constructed by the application already bound to the authorized scope. They
   receive the manifest entry, never a raw object key, so deduplicated or
   shared object storage cannot be reached outside that scope. The package
   verifies size and hash on every read.
-- `checkPortablePath`, `pathCollisionKey` *(scaffolded)*.
+- `checkPortablePath`, `pathCollisionKey`.
 - `portableSegment(name)` and
-  `allocatePortablePaths(group: SiblingGroup, previous: PathAssignments): Map<key, CommittedPathAssignment>`
-  *(scaffolded)*. **Authoritative model: one call per sibling group**, parents
+  `allocatePortablePaths(group: SiblingGroup, previous: PathAssignments): Map<key, CommittedPathAssignment>`.
+  **Authoritative model: one call per sibling group**, parents
   before children. `group` is `{ parentPath, entries }`: `parentPath` is the
   parent's already committed path (`""` for the root), and each entry is
   `{ key, logicalPath }`, where `key` is the application's stable id (a page or
   category id, never a path) and all `logicalPath`s share one logical parent.
   `PathAssignments` is `ReadonlyMap<key, { logicalPath, path }>`. Guarantees:
+
   - exactly one assignment per entry key, with `logicalPath` echoed;
   - keys in `previous` that are not in `entries` are ignored, not errors;
   - **sticky**: an entry whose key is in `previous` with the same
@@ -241,13 +241,12 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
   UTF-8, encodes a trailing dot or space, suffixes Windows device names and
   Git-reserved names with `_` (`con.md` → `con_.md`), and shortens over-long
   names with a stable `~<8 hex>` tag while keeping the extension.
-- `canonicalJson`, `canonicalDigest`, `sha256Hex` *(scaffolded)*: an application
-  hashes its snapshot before its database batch; delivery re-hashes the stored
-  rows and refuses a mismatch as an integrity error.
-- `snapshotManifestDigest(manifest)` *(implemented)*: the `snapshotDigest` of
-  an intent, `canonicalDigest` of a `SnapshotManifestV1` without a cast to
+- `canonicalJson`, `canonicalDigest`, `sha256Hex`: an application
+  can hash its snapshot before its database batch.
+- `snapshotManifestDigest(manifest)`: the value of the `Zas-Snapshot`
+  trailer, `canonicalDigest` of a `SnapshotManifestV1` without a cast to
   `JsonValue`. Optional properties are omitted, never set to `undefined`.
-- `materializeTree(manifest, source, { budget? })` *(implemented)*: returns
+- `materializeTree(manifest, source, { budget? })`: returns
   `{ root, objects, entries }`: the root tree id, every blob and tree object
   (deduplicated, children before parents) and every path with its mode and id.
   Paths are checked and claimed under `pathCollisionKey` before any byte is
@@ -255,119 +254,152 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
   directory clashes fail as `invalid-input` without I/O. Each file is read once
   and checked against its manifest size and SHA-256 (`integrity` on mismatch).
   The tree checks only per-file size and entries per folder (`invalid-input`);
-  per-push bytes and object counts belong to the push builder, which sees only
+  per-push bytes and object counts belong to `prepareCommits`, which sees only
   the objects the remote is missing. Budget overrides may lower the defaults
   but are clamped to `ARTIFACTS_PROVIDER_LIMITS`. The asset manifest is written at
   `.zudo-artifacts/assets.json` by default.
-- `normalizeAssetManifest(manifest)`, `encodeAssetManifest(manifest)`
-  *(implemented)*: validate an asset manifest and sort it by id; encode it as
+- `normalizeAssetManifest(manifest)`, `encodeAssetManifest(manifest)`:
+  validate an asset manifest and sort it by id; encode it as
   canonical JSON plus a trailing newline, the exact bytes stored in Git.
   Asset `meta` must be canonical-JSON encodable (integers only, no floats);
   anything else is `invalid-input`.
-- `referencedAssetIds(manifest)` *(implemented)*: the sorted asset ids a
+- `referencedAssetIds(manifest)`: the sorted asset ids a
   snapshot (or asset manifest) references, so the application can protect them
-  (including those of queued intents) from garbage collection.
+  (including those of a save in progress) from garbage collection.
 
 ### Commits — `src/commit.ts`
 
-- `CommitInputs`, `GitSignature`, `CommitTrailer` *(scaffolded)*. The tree,
+- `CommitInputs`, `GitSignature`, `CommitTrailer`. The tree,
   parent, signatures (fixed `+0000` timezone), message and trailers are all
   explicit; nothing reads the wall clock.
 - Trailers are application-controlled. Actor attribution, including agent or
   token attribution, is expressed as trailers chosen by the application.
-  `Zas-Operation` and `Zas-Snapshot` are reserved for the package.
+  `Zas-Operation`, `Zas-Snapshot` and `Zas-Changes` are reserved for the
+  package.
 - Commit and object encoding (`src/git/`) and the incremental SHA-1/SHA-256
-  (`src/hash.ts`) are **internal modules, not public exports**, in 0.1.0. They
-  are shared by tree materialization and the transports inside the package.
+  (`src/hash.ts`) are **internal modules, not public exports**, except `gitBlobId`.
 
 ### Repositories — `src/repository.ts`
 
-- `ArtifactsBinding`, `ArtifactsRepoHandle`, `RepositoryIdentity` *(scaffolded)*:
+- `ArtifactsBinding`, `ArtifactsRepoHandle`, `RepositoryIdentity`:
   structural types for the binding, so the package needs no Cloudflare type
   dependency.
-- `generationRepositoryName(prefix, scopeKey, generation)` *(scaffolded,
-  optional)*. Applications may supply their own opaque names instead.
+- `generationRepositoryName(prefix, scopeKey, generation)` (optional).
+  Applications may supply their own opaque names instead.
 - `ensureRepository`, `issueToken`, `repositoryPresence`,
-  `requestRepositoryDeletion` *(implemented, `src/repository-binding.ts`)*:
+  `requestRepositoryDeletion` (`src/repository-binding.ts`):
   survive a lost create response by re-reading the name (`ALREADY_EXISTS`
   after a create means an earlier attempt succeeded); tokens default to a
   900-second TTL within the provider's 60 s–1 year range and are returned,
   never stored; deletion is reported as requested, not proven.
-- `RemoteObjectReader` and `createBindingObjectReader(binding)`
-  *(implemented)*: read-only `readCommit` → `{ tree, parents }` and `readTree`
-  over the binding, `null` for a missing object.
+- `RemoteObjectReader` and `createBindingObjectReader(binding)`: read-only
+  `readHead`, `readCommit`, `readTree` and `readBlob`. The object methods return
+  `null` for a missing object. `readHead` returns `null` for an unborn branch
+  and throws for a missing repository.
 
 ### Transport — `src/transport.ts`
 
 - `GitTransport`, `PushRequest`, `PushOutcome`, `RemoteHeadObservation`,
-  `RefUpdate`, `TransportCredential`, `EncodedGitObject` *(scaffolded)*.
+  `RefUpdate`, `TransportCredential`, `EncodedGitObject`.
 - `PushOutcome` is `accepted`, `rejected-stale`, `refused` (with a refusal
   class and proof that Git state did not change) or `uncertain`.
 - `updateRefs` moves or deletes a non-branch ref (for example an application's
   "published" pointer) with an expected old value.
-- `createSmartHttpTransport(options)` *(implemented, default entry)*: options
+- `createSmartHttpTransport(options)`: options
   `fetch`, `timeoutMs` (60 s), `credentialSkewMs`, `now`, `compression`
   (`deflate` or `store`) and `refusalPatterns`. Implements `updateRefs` with
   the same expected-old guard (`atomic` for several refs, `delete-refs` for
   deletions); it refuses to touch `refs/heads/main`.
-- `createNativeGitTransport(options)` *(implemented, `./node`)*: options
+- `createNativeGitTransport(options)` (`./node`): options
   `gitPath`, `timeoutMs` (120 s), `caFile`, `scratchDir`, `credentialSkewMs`,
   `now` and `refusalPatterns`. It does not implement `updateRefs`.
-- `parseRefAdvertisement` *(implemented)*.
+- `parseRefAdvertisement`.
 - `classifyRefusal(evidence, patterns?)` and `DEFAULT_REFUSAL_PATTERNS`
-  *(implemented, `src/refusal.ts`)*: capacity is decided only from text that
+  (`src/refusal.ts`): capacity is decided only from text that
   names the scope (repository or account) **and** a limit being exceeded,
   **and** an unchanged remote head. Cloudflare documents no such text, so the
   default patterns are unverified guesses and can be replaced; anything that
-  matches nothing is `other`, which delivery treats as transient and
-  escalates after `maxAttempts`.
+  matches nothing is `other`, which `pushPrepared` reports as `transient`.
 
-### Delivery — `src/delivery.ts`
+### Preparing — `src/prepare.ts`
 
-- `DeliveryIntent` *(scaffolded)*: operation id, repository key, destination
-  generation, per-repository sequence, typed `ownershipScope`, `aggregateId`,
-  `sourceRevision` and `snapshotRef`, the `snapshotDigest`, author, committer,
-  message and trailers. Actor attribution is the author/committer identity and
-  application trailers, both chosen by the application.
-- `SnapshotLoader` *(scaffolded)*: `load(intent) → { manifest, files }` reads the
-  snapshot captured under `snapshotRef`, never current state. The runner
-  checks `snapshotManifestDigest(manifest) === intent.snapshotDigest` and each file's
-  SHA-256 against the manifest, and fails the job as `integrity` on mismatch.
-- `DestinationResolver` *(scaffolded)*: maps a repository key and generation
-  to a `RepositoryIdentity` and a short-lived write credential, or `null` when
-  Artifacts is disabled for it.
-- `DeliveryReceipt`, `DeliveryLease`, `DeliveryStore`, `UnknownDelivery`,
-  `ReconciliationVerdict` *(scaffolded)*.
-- `nextDeliveryState`, `deliveryStatus`, `isRetryableClass` *(scaffolded)*.
-- `runDeliverySlice(options: DeliverySliceOptions): Promise<DeliverySliceReport>`
-  *(implemented, `src/delivery-runner.ts`)*: reconciles `needsReconciliation`,
-  then claims `due` repositories, loads snapshots, builds chained commits,
-  pushes, records receipts, and stops within `maxMs` and `maxRepositories` so
-  it fits in `ctx.waitUntil`, an opportunistic sweep or a cron trigger. With
-  no destination it hands the lease back and reports `disabled`. The report
-  lists one entry per repository touched with its action (`delivered`,
-  `receipt-unrecorded`, `reconciled-present|absent|diverged`, `unknown`,
-  `retry-wait`, `refused`, `conflict`, `invalid`, `disabled`, `unreachable`,
-  `lease-lost`), the operation ids and the error class. Commits carry the
-  application's trailers followed by `Zas-Operation: <operationId>` and
-  `Zas-Snapshot: <snapshotDigest>`; an application trailer with a reserved key
-  fails the intent as `invalid-input`.
-- `defaultRetryAt(attempt, now)`: 30 s doubling to 1 h.
+- `prepareCommits({ repository, base, commits, remote?, budget? })` builds
+  commits and writes nothing. `base` is the expected head, `null` for an empty
+  repository. Each `CommitRequest` is `{ operationId, content, author,
+  committer, message, trailers }`, and each commit builds on the one before.
+- `content` is one of:
+  - `{ kind: "full", manifest, files }`: the commit holds exactly these files
+    plus the asset manifest.
+  - `{ kind: "changes", changes, expect, files, assets?, assetManifestPath? }`:
+    the parent's files with some written or deleted. Everything else is carried
+    over by object id without reading its content. `assets` replaces the asset
+    manifest; without it the parent's stays.
+- The result is `{ kind: "prepared", prepared }` or
+  `{ kind: "changed", operationId, paths }`. `changed` means that a path in
+  `expect` no longer has the blob the writer started from (`null` for a file
+  that did not exist). `base` may be newer than that writer's version: the
+  commit is prepared as long as the expected files are the same there.
+- **A path in `changes` that is missing from `expect` is overwritten without a
+  question**, even if somebody else changed it meanwhile. List every path the
+  writer edited, created or deleted. Leave out only files the application
+  generates, such as an index, and build those again from the current head each
+  time. `expect` compares contents, so a changed file mode alone isn't noticed.
+- `gitBlobId(bytes)` gives the id for `expect`.
+- `prepared` is `{ repository, base, head, commits, objects }`, exactly one
+  push. `commits` lists `{ operationId, commit, tree, parent }` and is shorter
+  than the request when the rest does not fit (`maxCommitsPerBatch`,
+  `maxObjectsPerPush`, `maxPackBytes`, clamped to the provider limits with
+  64 KiB left for the request's command lines). Prepare the rest on `head` once
+  this push is committed. A single commit that can never fit is `invalid-input`
+  (`commit-over-push-budget`).
+- Deletions apply before writes, so a file can become a directory or change the
+  case of its name. A written path that collides with a carried-over one under
+  `pathCollisionKey` is `invalid-input`.
+- Errors are `ArtifactsStoreError`: `invalid-input`, `integrity` (bytes that
+  differ from their record) or `transient` (the remote could not be read).
+- Commits carry the application's trailers, then `Zas-Operation:
+  <operationId>`, then `Zas-Snapshot: <manifest digest>` for full contents or
+  `Zas-Changes: <change set digest>` for changes.
+- `readHead(remote, repository)` reads the head for the next `base`.
 
-### Events — `src/events.ts`
+### Pushing — `src/push.ts`
 
-- `ArtifactsPushedEventV1`, `NormalizedPushHint` *(scaffolded)*.
-- `normalizePushedEvent(event, expected)` *(implemented)*: checks type,
-  namespace, optional repository and ref (default `refs/heads/main`), and
-  returns null for anything else. The dedupe key is
-  `<namespace>/<repo>:<ref>:<before>..<after>`, so a redelivered event gives
-  the same key. Zero ids become `null`; `truncated` is set when the commit list
-  is shorter than `totalCommitsCount`. A hint only schedules reconciliation.
+- `pushPrepared(prepared, { transport, credential, remote, signal? })` sends one
+  push and returns:
+
+  | Result | Meaning |
+  | --- | --- |
+  | `committed` | The commits are on the branch. `receipt.recovered` is true when an earlier attempt had put them there |
+  | `refused` | Proven: **this attempt** changed nothing. `errorClass` is `transient`, `credential-expired`, `repository-capacity` or `account-capacity` |
+  | `diverged` | The branch moved to a commit that does not contain these. They can never land any more |
+  | `unknown` | They may have landed |
+
+- `checkPrepared({ repository, base, head }, { remote })` reads the remote and
+  returns `committed`, `absent`, `diverged` or `unknown`. It needs only the ids
+  stored before the push, not the objects.
+- A newer head is followed back through all parents for up to 256 commits. If
+  the prepared commits are found, the answer is `committed`. If everything down
+  to `base` was read without them, it is `diverged`. A history that doesn't
+  contain `base` may come from an old read, so `checkPrepared` answers
+  `unknown`; only `pushPrepared`, which gets the head from the push itself,
+  answers `diverged`. A walk that ends early is `unknown`.
+
+### Reading back — `src/history.ts`
+
+- `readCommittedFile({ remote, repository, commit, path, sha256 })` returns the
+  exact bytes. A missing file, or bytes that match neither the Git id nor the
+  recorded checksum, is `integrity`. A failed read is `transient`.
+- Every tree read from the remote is checked against its id, here and while
+  preparing. An incomplete answer is `integrity`, never a deleted file.
+- `walkCommits({ remote, repository, from, until, limit? })` lists commits
+  newest first with their message, trailers and signatures, stopping before
+  `until`. `complete` is false when `until` was not reached, or when a merge was
+  passed, because only the first parent is followed.
 
 ### Export — `src/export.ts`, `src/export-zip.ts`
 
-- `ExportProblem`, `ExportLimits`, `AssetAuthorization` *(scaffolded)*.
-- `createZipExport(tree, assets, options)` *(implemented)*:
+- `ExportProblem`, `ExportLimits`, `AssetAuthorization`.
+- `createZipExport(tree, assets, options)`:
   `tree` is `{ manifest, files }` (an `ExportSnapshot`), `assets` is the
   scope-bound `AssetByteSource`, and `options` is `ZipExportOptions`
   (`modifiedAt`, `authorize?`, `limits?`, `reportPath?`, `forceZip64?`). It
@@ -396,18 +428,7 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
 
 ### Testing — `./testing`
 
-- `createMemoryDeliveryStore` *(implemented)*, including `release` and attempt
-  counting.
-- `deliveryStoreConformance(create)` *(implemented)*: framework-agnostic
-  cases every application `DeliveryStore` must pass, including `release`,
-  attempts, lease expiry, reconciliation guards and operator retry. Run them
-  with `for (const c of deliveryStoreConformance(make)) it(c.name, c.run)`.
-  The suite never creates repository rows: the harness's `enqueue` stands in
-  for the capture transaction and creates whatever a new repository key needs
-  (`conformance-a`, `conformance-b`) before inserting the job. Generations may
-  start at any value; set `destinationGeneration` on the harness (default 0)
-  and every intent carries it.
-- `createMemoryGitRemote(options)` *(implemented)*: an in-memory smart HTTP
+- `createMemoryGitRemote(options)`: an in-memory smart HTTP
   receive-pack server exposed as a `fetch` that takes a URL or a `Request`
   (also one from another realm). It verifies the pack trailer, every object
   id, connectivity from the new head, the expected old value and
@@ -415,149 +436,67 @@ frozen for 0.1.0; a change needs the same review and a CHANGELOG entry.
   `capacity-account`, `drop-response` (applied, response lost),
   `truncate-response`, `move-head`, `server-error`, `refuse-text`. Tokens
   expire on the injected clock. It does not serve upload-pack.
-- `createMemoryArtifactsBinding(remote)` *(implemented)*: the binding shapes
+- `createMemoryArtifactsBinding(remote)`: the binding shapes
   above over the memory remote, with a lost-create-response fault.
-- `faultInjectingTransport(inner)` (`lose-response`, `throw-after-send`,
-  `refuse`, `before-send`) and `faultInjectingStore(store, { failFinish,
-  failMarkUnknown })` *(implemented)*.
+- `faultInjectingTransport(inner)`: `lose-response`, `throw-after-send`,
+  `refuse`, `before-send`.
 
-## Delivery contract
+## Commit contract
 
-### Capture
+A save has three steps. The package does the middle one and gives the
+application what it needs for the others.
 
-The application captures, in **one guarded database transaction**, the
-immutable snapshot (or a reference to an already immutable content root) and a
-`DeliveryIntent`: operation id, repository key, destination generation,
-per-repository sequence, snapshot digest, author, committer, message and
-trailers. A delayed commit is never built from mutable current state.
-
-The application decides which actions produce intents. Autosaves, permission
-changes, restore safety records and edits to historical labels must not produce
-intents unless they change checkpointed content. Equivalent content reuses the
-existing checkpoint.
-
-### Ordering and batching
-
-Delivery is serialized per repository by the store's `claim`, and independent
-repositories progress in parallel. A lease holds the oldest outstanding prefix
-of intents. The runner loads each intent's captured snapshot through the
-`SnapshotLoader` and verifies it. The commits are chained: the first commit's
-parent is `lease.expectedHead`, which is the stored head the store advanced
-with the last receipt (`null` before the first delivery), and each later
-commit's parent is the previous commit of the batch. They are pushed in one
-pack with one ref update. Each intent gets its own receipt.
-
-**One lease is exactly one push.** Before dispatching, the runner hands the
-unsent tail of a lease back with `release(lease, keep)` when:
-
-- the objects the remote is missing would exceed `maxObjectsPerPush` or
-  `maxPackBytes` (the budget is clamped to the provider limits, with 64 KiB
-  of the push limit left for the request's command lines; the pack size is
-  estimated from above by the larger of zlib's stored-block size and its
-  deflate worst case for every object);
-- an intent's snapshot fails verification or its commit inputs are invalid
-  (the intents before it are delivered; that intent alone is then failed as
-  `integrity` or `invalid-input`, and the ones after it wait behind it);
-- the destination generation changes inside the lease;
-- the destination resolves to `null` (everything is handed back).
-
-A single snapshot whose missing objects exceed the budget cannot be pushed and
-is failed as `invalid-input` with the report reason
-`snapshot-over-push-budget`.
-
-A push is aborted at the slice deadline or one second before its lease
-expires, whichever is first, and reported `uncertain`, so a slow push can never
-overlap a reconciliation that already decided the commit was absent. Without a `RemoteObjectReader`, "missing" means
-the whole first tree of a lease, so applications with large aggregates should
-pass a reader. Because reconciliation compares the remote head with exactly the
-last commit of one push, it never has to explain a partial landing.
-
-**Bounded retries.** `DeliveryLease.attempt` counts the claims of the front
-intent since it was enqueued or last requeued by `operatorRetry`. Retryable
-refusals (`transient`, `credential-expired`, and unrecognised refusal text)
-wait with `retryAt(attempt, now)`; from `maxAttempts` (default 8) on they are
-recorded as `retry-exhausted`, a terminal class shown as `delivery-failed`,
-so a real capacity refusal with undocumented wording can never retry silently
-forever. A claim whose lease expired before dispatch counts as an attempt.
-`release` does not: it gives back the claim of every intent it returns to
-`queued` (the reference store decrements their count), because the runner
-releases only for reasons that say nothing about the remote. The conformance
-suite checks both.
-
-### States
-
-```text
-queued ──claim──▶ leased ──dispatch──▶ dispatched ──acknowledged──▶ delivered
-  ▲                 │                     │
-  │ released / lease-expired (unsent)     ├─ lease-expired / outcome-unknown ─▶ unknown
-  └─────────────────┘                     │                                      │
-                                          └─ refused ─▶ retry-wait │ conflict │  ├─ reconciled-present ─▶ delivered
-                                                        repository-capacity │    ├─ reconciled-absent ──▶ retry-wait
-                                                        account-capacity │       └─ reconciled-diverged ─▶ conflict
-                                                        failed
-retry-wait ──retry-due──▶ queued
-conflict, *-capacity, failed ──operator-retry──▶ queued
-```
+1. **Prepare.** In its database, the application freezes every input of the
+   commit and stores the intended commit id (`prepared.head`) with `base`,
+   **before** the first push.
+2. **Push.** `pushPrepared` sends it.
+3. **Finish.** On `committed`, the application records the version. This step
+   must be safe to repeat.
 
 Rules:
 
-- Once a lease is **dispatched**, the push may have landed. An expired lease or
-  a lost response moves the jobs to **unknown**. Unknown jobs are never resent
-  blindly: reconciliation reads the remote head and checks whether the exact
-  intended commit is the head or an ancestor of it.
-- Reconciliation has exactly three verdicts. **Present**: the intended commit
-  is the remote head or an ancestor of it, so the jobs are delivered.
-  **Absent**: the remote head is still the expected parent, so nothing landed;
-  because commit inputs are deterministic, resending the same commits is safe.
-  **Diverged**: any other head is a **destination conflict**; the package never
-  force-pushes.
-- This is the package's answer to "unknown never auto-resends": an unknown job
-  is never resent on its own. It is resent only after a reconciliation has
-  proven the remote head is still the expected parent.
-- **Refused** outcomes need proof that Git state did not change. Capacity is
-  reported only for unambiguous provider text with an unchanged head.
-- No state discards an intent. Terminal failures wait for an explicit operator
-  retry, a new destination generation, or an application decision.
+- **Preparing again from the same inputs gives the same id.** For a chain, that
+  includes the list of commits: store which operations one push contains.
+- **Sending the same prepared commits again is always safe.** Every push names
+  the expected old head. If an earlier attempt landed, the next one finds the
+  intended commit on the branch and counts as `committed`.
+- **When a prepared commit may be given up.** `diverged` is always enough,
+  because a push that names an old head the branch has left can't land.
+  `refused` is enough only when no earlier attempt of the same commits ended as
+  `unknown`: that earlier push might still land. `absent` is never enough while
+  an attempt may be under way.
+- **One prepared push per repository at a time.** The application enforces this,
+  for example with a unique row per repository.
+- If the head moved after preparing, prepare again on the new head. There is no
+  force-push, and history stays linear.
+- The package never decides what is saved, who may read it, how often to try
+  again, or when work in progress is deleted.
 
-User-visible projection (`deliveryStatus`): `draft-saved` (application state
-before any checkpoint), `checkpoint-saved`, `delivery-pending`, `delivered`,
-`delivery-failed`, `destination-conflict`, `repository-capacity`,
-`account-capacity`, and `disabled` when the installation has no Artifacts
-destination.
+After an interruption, `checkPrepared` answers from the stored ids:
 
-### Store port
-
-| Method | Purpose and guard |
+| Check | Next step |
 | --- | --- |
-| `claim(key, now, leaseMs, max)` | Moves due `retry-wait` jobs and expired leases first (unsent → `queued`, dispatched → `unknown`), then leases the oldest `queued` prefix; serialized per repository; reports `attempt` |
-| `release(lease, keep)` | Before `markDispatched` only: keeps the first `keep` (≥ 0) intents and returns the rest to `queued` (event `released`), not counting their claim as an attempt; `keep` 0 ends the lease; lease token |
-| `markDispatched(lease)` | Fences the point after which only reconciliation may resend; lease token |
-| `finish(lease, receipts)` | One receipt per intent, in order; moves the stored head; lease token and expected head |
-| `markUnknown(lease)` | Lost or ambiguous outcome; lease token |
-| `fail(lease, class, retryAt)` | `retryAt` is required for retryable classes and `null` for terminal ones, so `retry-wait` always has a next-attempt time; lease token |
-| `due(now, limit)` | Repositories with a claimable front job |
-| `needsReconciliation(now, limit)` | Repositories whose front jobs are `unknown`, with the stored head they were built on |
-| `resolveUnknown(unknown, verdict)` | Applies `present` (recovered receipts, head advances), `absent` (`retry-wait` at `retryAt`, only if the observed head equals the stored head) or `diverged` (conflict); guarded on the operation ids still being `unknown` and the stored head |
-| `operatorRetry(key)` | Explicit retry: requeues the front `retry-wait`, conflict, capacity and failed jobs; never touches `unknown` or delivered jobs |
+| `committed` | Finish |
+| `absent` | Prepare again from the frozen inputs and push |
+| `diverged` | Nothing was saved. Prepare on the new head, or stop if nobody else should write there |
+| `unknown` | Ask again later |
 
-`./testing` exports `deliveryStoreConformance`, which every production store
-should run. Each call after `claim` is guarded as listed. Applications implement the port on their own tables and
-compose it into their own statements. The package does not ship a database
-schema in 0.1.0.
-
-### Reconciliation signals
-
-`cf.artifacts.repo.pushed` events, when subscribed, only schedule a
-reconciliation. The authoritative sources are the application's database and
-the remote head. Missing, duplicated, reordered and truncated events are
-expected.
+**When the database is older than the repository**, for example after restoring a
+backup, `walkCommits` lists the commits the database does not know. Put
+everything the application needs to rebuild its rows into the trailers.
 
 ### Capacity and destination generations
 
 Repository capacity is exhausted per repository; the application can rotate to
-a new destination generation (a new repository) and replay from its receipts.
+a new destination generation (a new repository) and import its versions there.
 Deleting refs or repositories is never assumed to free capacity. Account
-capacity stops all delivery for the account until the operator acts.
+capacity stops all saves until the operator acts.
+
+### Repositories written by 0.1
+
+0.2 reads them and continues their history. The file layout, the asset manifest
+format and the `Zas-Operation` and `Zas-Snapshot` trailers are the same, so the
+same content gives the same tree.
 
 ## Assets
 
@@ -565,8 +504,8 @@ Asset bytes stay in private object storage. Git holds only the asset manifest:
 stable id, portable path, size, SHA-256, media type and application metadata.
 No URL, bearer token or signing secret is ever written to Git.
 
-Applications must keep every asset referenced by a retained checkpoint or a
-queued intent; the package exposes the referenced ids of a manifest so the
+Applications must keep every asset referenced by a retained version or a
+save in progress; the package exposes the referenced ids of a manifest so the
 application can protect them from garbage collection. An export resolves each
 asset through the injected reader, checks its size and hash, and reports a
 missing or mismatched object rather than substituting other bytes. Cloned Git
@@ -610,31 +549,11 @@ run.
 1. **Asset entry core** is `{id, path, byteLength, sha256, mediaType, meta?}`.
    `sha256` is always bare lowercase hex SHA-256 of the exact bytes; adapters
    strip any application prefix. An application whose stored
-   content hash is something else computes SHA-256 at capture, or on first read
+   content hash is something else computes SHA-256 when saving, or on first read
    for historic assets, before the entry enters a manifest.
 2. **Sticky paths**: see `allocatePortablePaths` above.
-3. **Unknown outcomes** resend only after reconciliation proves the remote head
-   is still the expected parent; see the state rules.
+3. **Unknown outcomes** send the identical commits again or are checked first;
+   both are safe because of the expected old head.
 4. **History is linear**: every commit has at most one parent, only
-   `refs/heads/main` carries checkpoints, and merge commits are not produced or
+   `refs/heads/main` carries saved versions, and merge commits are not produced or
    supported.
-
-## Changes after sign-off
-
-Agreed with the program coordinator on 2026-12-19 while implementing transport
-and delivery:
-
-1. **Binding types corrected** to the observed shapes (`treeHash`,
-   `listRefs().head` as `{ target, hash } | null`, `createToken` with `id` and
-   `scope`); see "Binding shapes" above.
-2. **`DeliveryStore.release(lease, keep)`** added, with the `released` event
-   (`leased → queued`), so one lease is always exactly one push.
-3. **`DeliverySliceOptions.remote?: RemoteObjectReader`** and
-   `createBindingObjectReader` added; also `maxAttempts?`.
-4. **`runDeliverySlice` returns `DeliverySliceReport`.**
-5. **`DeliveryLease.attempt`** added (required: every store reports it, so the
-   runner can always bound retries).
-6. **Unrecognised refusals stay transient but are bounded**: the new
-   `ArtifactsErrorClass` `retry-exhausted` (projected as `delivery-failed`)
-   records a retryable refusal that reached `maxAttempts`. Capacity text
-   patterns are unverified and overridable.

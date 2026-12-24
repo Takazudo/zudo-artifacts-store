@@ -1,51 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { normalizePushedEvent } from "../../src/events.js";
 import { encodePack, estimatePackBytes, zlibStore } from "../../src/git/pack.js";
 import { encodeBlob } from "../../src/git/objects.js";
 import { classifyRefusal } from "../../src/refusal.js";
 import {
   createBindingObjectReader, ensureRepository, issueToken, repositoryPresence, requestRepositoryDeletion,
 } from "../../src/repository-binding.js";
+import { prepareCommits } from "../../src/prepare.js";
+import { pushPrepared } from "../../src/push.js";
+import { createSmartHttpTransport } from "../../src/smart-http.js";
 import { createMemoryArtifactsBinding, createMemoryGitRemote, inflateZlib } from "../../src/testing/index.js";
+import { commit, full, signature } from "../support/repository.js";
 
 const a = "a".repeat(40);
-const b = "b".repeat(40);
-const event = (overrides: Record<string, unknown> = {}) => ({
-  type: "cf.artifacts.repo.pushed",
-  source: { type: "artifacts.repo", namespace: "history", repoName: "post-1" },
-  metadata: { accountId: "acct", eventSubscriptionId: "sub", eventSchemaVersion: 1, eventTimestamp: "2026-12-19T00:00:00Z" },
-  payload: { ref: "refs/heads/main", before: a, after: b, totalCommitsCount: 1, commitsTruncated: false, commits: [{ id: b, parents: [a], messageTruncated: false }] },
-  ...overrides,
-});
-
-describe("normalizePushedEvent", () => {
-  it("reduces a matching event to a hint with a stable dedupe key", () => {
-    const hint = normalizePushedEvent(event(), { namespace: "history" });
-    expect(hint).toEqual({
-      namespace: "history", repository: "post-1", ref: "refs/heads/main", before: a, after: b,
-      dedupeKey: `history/post-1:refs/heads/main:${a}..${b}`, commitIds: [b], truncated: false,
-    });
-    const redelivered = normalizePushedEvent({ ...event(), metadata: { ...event().metadata, eventTimestamp: "later" } }, { namespace: "history" });
-    expect(redelivered?.dedupeKey).toBe(hint?.dedupeKey);
-  });
-
-  it("ignores other namespaces, repositories, refs, types and malformed payloads", () => {
-    expect(normalizePushedEvent(event(), { namespace: "other" })).toBeNull();
-    expect(normalizePushedEvent(event(), { namespace: "history", repository: "post-2" })).toBeNull();
-    expect(normalizePushedEvent(event({ type: "cf.artifacts.repo.cloned" }), { namespace: "history" })).toBeNull();
-    expect(normalizePushedEvent({ ...event(), payload: { ...event().payload, ref: "refs/heads/other" } }, { namespace: "history" })).toBeNull();
-    expect(normalizePushedEvent({ ...event(), payload: { ...event().payload, after: "nope" } }, { namespace: "history" })).toBeNull();
-    expect(normalizePushedEvent(null, { namespace: "history" })).toBeNull();
-    expect(normalizePushedEvent("x", { namespace: "history" })).toBeNull();
-  });
-
-  it("treats zero ids as creation or deletion and flags truncated commit lists", () => {
-    const created = normalizePushedEvent({ ...event(), payload: { ...event().payload, before: "0".repeat(40), totalCommitsCount: 3 } }, { namespace: "history" });
-    expect(created).toMatchObject({ before: null, after: b, truncated: true });
-    const deleted = normalizePushedEvent({ ...event(), payload: { ...event().payload, after: "0".repeat(40), commits: [] , totalCommitsCount: 0 } }, { namespace: "history" });
-    expect(deleted).toMatchObject({ after: null, truncated: false });
-  });
-});
 
 describe("classifyRefusal", () => {
   it("only reports capacity for text that names the scope and the limit", () => {
@@ -85,6 +51,25 @@ describe("pack encoding", () => {
 });
 
 describe("binding helpers", () => {
+  it("follows the pages of the ref list to the branch", async () => {
+    const remote = createMemoryGitRemote();
+    const inner = createMemoryArtifactsBinding(remote);
+    const { name, remote: url } = await ensureRepository(inner, "post-1");
+    const pages = (last: Array<{ name: string; hash: string }>, stuck = false) => ({
+      ...inner,
+      get: async (repository: string) => ({
+        ...await inner.get(repository),
+        listRefs: async ({ cursor }: { cursor?: string } = {}) => cursor && !stuck
+          ? { head: null, refs: last.map((ref) => ({ ...ref, shortName: "", kind: "branch" })), cursor: null }
+          : { head: null, refs: [{ name: "refs/heads/main-old", shortName: "", kind: "branch", hash: "b".repeat(40) }], cursor: "next" },
+      }),
+    }) as unknown as typeof inner;
+    const repository = { namespace: "default", name, generation: 0, remote: url, branch: "main" as const };
+    expect(await createBindingObjectReader(pages([{ name: "refs/heads/main", hash: a }])).readHead(repository)).toBe(a);
+    expect(await createBindingObjectReader(pages([])).readHead(repository)).toBeNull();
+    await expect(createBindingObjectReader(pages([], true)).readHead(repository)).rejects.toThrow("ref-list-stuck");
+  });
+
   it("survives a lost create response and issues short-lived tokens", async () => {
     const remote = createMemoryGitRemote();
     const binding = createMemoryArtifactsBinding(remote);
@@ -100,13 +85,29 @@ describe("binding helpers", () => {
     expect(await repositoryPresence(binding, "post-1")).toBe("absent");
   });
 
-  it("reads commits and trees through the binding shape", async () => {
-    const remote = createMemoryGitRemote();
-    const binding = createMemoryArtifactsBinding(remote);
-    await ensureRepository(binding, "post-1");
+  it("reads heads, commits, trees and blobs through the binding shape", async () => {
+    const git = createMemoryGitRemote();
+    const binding = createMemoryArtifactsBinding(git);
+    const { remote } = await ensureRepository(binding, "post-1");
     const reader = createBindingObjectReader(binding);
-    const repository = { namespace: "default", name: "post-1", generation: 0, remote: "x", branch: "main" as const };
+    const repository = { namespace: "default", name: "post-1", generation: 0, remote, branch: "main" as const };
+    expect(await reader.readHead(repository)).toBeNull();
     expect(await reader.readCommit(repository, a)).toBeNull();
+    expect(await reader.readBlob(repository, a)).toBeNull();
     expect(await reader.readCommit({ ...repository, name: "missing" }, a)).toBeNull();
+    await expect(reader.readHead({ ...repository, name: "missing" })).rejects.toThrow();
+
+    const result = await prepareCommits({ repository, base: null, commits: [commit("1", await full({ "a.md": "本文" }))], remote: reader });
+    if (result.kind !== "prepared") throw new Error(result.kind);
+    await pushPrepared(result.prepared, {
+      transport: createSmartHttpTransport({ fetch: git.fetch }), credential: await issueToken(binding, "post-1", "write"), remote: reader,
+    });
+    const head = await reader.readHead(repository);
+    expect(head).toBe(result.prepared.head);
+    const stored = (await reader.readCommit(repository, head!))!;
+    expect(stored).toMatchObject({ parents: [], author: signature, committer: { name: "zudo-artifacts-store" } });
+    const entry = (await reader.readTree(repository, stored.tree))!.find((item) => item.name === "a.md")!;
+    expect(entry).toMatchObject({ mode: "100644", type: "blob" });
+    expect(new TextDecoder().decode((await reader.readBlob(repository, entry.id))!)).toBe("本文");
   });
 });

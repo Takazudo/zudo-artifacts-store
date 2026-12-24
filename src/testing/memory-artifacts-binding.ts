@@ -1,4 +1,4 @@
-import { parseCommitHeader } from "../git/commit.js";
+import { decodeCommit } from "../git/commit.js";
 import type { ArtifactsBinding, ArtifactsRepoHandle, ArtifactsTreeEntry } from "../repository.js";
 import { REPOSITORY_BRANCH } from "../repository.js";
 import type { MemoryGitRemote } from "./memory-git-remote.js";
@@ -63,14 +63,22 @@ export function createMemoryArtifactsBinding(remote: MemoryGitRemote, options: M
         if (!/^[0-9a-f]{40}$/.test(hash)) throw new MemoryArtifactsError("INVALID_INPUT", "Invalid hash");
         const object = remote.object(name, hash);
         if (!object || object.type !== "commit") return null;
-        const { tree, parents } = parseCommitHeader(object.content);
-        const text = new TextDecoder().decode(object.content);
-        return { hash, treeHash: tree, parents, message: text.slice(text.indexOf("\n\n") + 2) };
+        const { tree, parents, author, committer, message } = decodeCommit(object.content);
+        return {
+          hash, treeHash: tree, parents, message: message.replace(/\n$/, ""),
+          author: { name: author.name, email: author.email }, committer: { name: committer.name, email: committer.email },
+          authoredAt: author.timestamp, committedAt: committer.timestamp,
+        };
       },
       async readTree(hash) {
         if (!/^[0-9a-f]{40}$/.test(hash)) throw new MemoryArtifactsError("INVALID_INPUT", "Invalid hash");
         const entries = await remote.reader.readTree(repository, hash);
         return entries ? entries.map((entry): ArtifactsTreeEntry => ({ name: entry.name, mode: entry.mode, type: entry.type, hash: entry.id })) : null;
+      },
+      async readBlob(hash) {
+        if (!/^[0-9a-f]{40}$/.test(hash)) throw new MemoryArtifactsError("INVALID_INPUT", "Invalid hash");
+        const bytes = await remote.reader.readBlob(repository, hash);
+        return bytes ? new Blob([bytes as Uint8Array<ArrayBuffer>]) : null;
       },
       [Symbol.dispose]() {},
     };

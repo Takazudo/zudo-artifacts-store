@@ -8,7 +8,7 @@ export type FileMode = "100644" | "100755";
 /** JSON values allowed in application metadata; serialized canonically. */
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
-/** One file committed into the checkpoint tree. Bytes come from a `SnapshotByteSource`. */
+/** One file of a saved version. Bytes come from a `SnapshotByteSource`. */
 export interface SnapshotFile {
   path: string;
   mode: FileMode;

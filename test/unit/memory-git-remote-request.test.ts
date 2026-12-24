@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { canonicalDigest, snapshotManifestDigest } from "../../src/canonical.js";
 import type { JsonValue } from "../../src/snapshot.js";
 import { createSmartHttpTransport } from "../../src/smart-http.js";
-import { createHarness } from "../support/delivery.js";
+import { pushPrepared } from "../../src/push.js";
+import { commit, createHarness, full } from "../support/repository.js";
 
 /** A Request from another realm: same fields, but not an instance of this realm's Request. */
 function foreignRequest(request: Request): Request {
@@ -19,16 +20,14 @@ describe("memory Git remote fetch input", () => {
     ["a Request from another realm", foreignRequest],
   ] as const) {
     it(`accepts ${name}, as a Workers runtime simulator passes it`, async () => {
-      const h = createHarness({
-        transport: (remote, now) => createSmartHttpTransport({
-          now, fetch: ((input: RequestInfo | URL, init?: RequestInit) => remote.fetch(wrap(new Request(input, init)))) as typeof fetch,
-        }),
+      const h = createHarness();
+      const transport = createSmartHttpTransport({
+        now: () => 0, fetch: ((input: RequestInfo | URL, init?: RequestInit) => h.remote.fetch(wrap(new Request(input, init)))) as typeof fetch,
       });
-      await h.capture("post-a", 1, { "index.md": "一\n" });
-      await h.capture("post-a", 2, { "index.md": "二\n" });
-      const report = await h.slice();
-      expect(report.entries).toEqual([{ repositoryKey: "post-a", action: "delivered", operationIds: ["post-a-op-1", "post-a-op-2"] }]);
-      expect(h.remote.head("post-a")).toBe(h.store.job("post-a-op-2")!.receipt!.commit);
+      const prepared = await h.prepared([commit("1", await full({ "index.md": "一\n" })), commit("2", await full({ "index.md": "二\n" }))]);
+      const result = await pushPrepared(prepared, { transport, credential: h.remote.issueCredential(), remote: h.reader });
+      expect(result.kind).toBe("committed");
+      expect(h.head()).toBe(prepared.head);
       expect(h.remote.requests.map((r) => r.method)).toEqual(["GET", "POST"]);
     });
   }
@@ -45,9 +44,7 @@ describe("memory Git remote fetch input", () => {
 
 describe("snapshotManifestDigest", () => {
   it("takes a manifest without a cast and equals its canonical digest", async () => {
-    const h = createHarness();
-    await h.capture("post-a", 1, { "a.md": "a" });
-    const snapshot = h.snapshots.captured.get("post-a/snap-1")!;
-    expect(await snapshotManifestDigest(snapshot.manifest)).toBe(await canonicalDigest(snapshot.manifest as unknown as JsonValue));
+    const { manifest } = await full({ "a.md": "a" });
+    expect(await snapshotManifestDigest(manifest)).toBe(await canonicalDigest(manifest as unknown as JsonValue));
   });
 });

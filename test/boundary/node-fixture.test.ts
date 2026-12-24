@@ -12,7 +12,7 @@ describe("Node consumer of the built entries", () => {
   beforeAll(async () => { sandbox = createGitSandbox(); backend = await startHttpBackend(sandbox); });
   afterAll(async () => { await backend.close(); sandbox.dispose(); });
 
-  it("delivers the same history with identical commit ids through both transports", async () => {
+  it("pushes the same history with identical commit ids through both transports", async () => {
     backend.createRepository("native");
     backend.createRepository("http");
     const output = await new Promise<string>((done, fail) => {

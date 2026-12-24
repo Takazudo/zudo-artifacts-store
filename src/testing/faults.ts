@@ -1,4 +1,3 @@
-import type { DeliveryStore } from "../delivery.js";
 import type { GitTransport, PushOutcome, PushRequest, RefusalClass } from "../transport.js";
 
 /**
@@ -40,28 +39,4 @@ export function faultInjectingTransport(inner: GitTransport): FaultInjectingTran
       return outcome;
     },
   };
-}
-
-/** Store faults: the named methods throw on their next `n` calls, after (or instead of) running. */
-export interface StoreFaults {
-  /** `finish` throws without recording, as if the receipt write failed. */
-  failFinish?: number;
-  /** `markUnknown` throws, as if the process died before recording the outcome. */
-  failMarkUnknown?: number;
-}
-
-export function faultInjectingStore<T extends DeliveryStore>(inner: T, faults: StoreFaults): T {
-  const remaining = { ...faults };
-  return new Proxy(inner, {
-    get(target, property, receiver) {
-      const value = Reflect.get(target, property, receiver);
-      if (property === "finish" && (remaining.failFinish ?? 0) > 0) {
-        return async () => { remaining.failFinish!--; throw new Error("receipt write failed"); };
-      }
-      if (property === "markUnknown" && (remaining.failMarkUnknown ?? 0) > 0) {
-        return async () => { remaining.failMarkUnknown!--; throw new Error("process died"); };
-      }
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
 }

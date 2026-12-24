@@ -58,7 +58,7 @@ export interface GitTransport {
 }
 
 /**
- * A guarded update of a ref other than the checkpoint branch, such as an
+ * A guarded update of a ref other than `refs/heads/main`, such as an
  * application's "published" pointer. `next: null` deletes the ref. Deleting a
  * ref never reclaims provider storage.
  */

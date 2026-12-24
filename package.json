@@ -2,7 +2,7 @@
   "name": "@takazudo/zudo-artifacts-store",
   "version": "0.1.1",
   "private": false,
-  "description": "Git-backed checkpoint delivery, asset manifests and portable exports for Cloudflare Artifacts.",
+  "description": "Confirmed Git commits, asset manifests and portable exports for Cloudflare Artifacts.",
   "license": "MIT",
   "author": "Takeshi Takatsudo",
   "repository": {
@@ -54,6 +54,7 @@
     "@types/node": "26.6.12",
     "typescript": "7.1.2",
     "vitest": "5.1.2",
-    "wrangler": "4.176.2"
+    "wrangler": "4.176.2",
+    "zudo-artifacts-store-0.1": "npm:@takazudo/zudo-artifacts-store@0.1.1"
   }
 }

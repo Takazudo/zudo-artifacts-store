@@ -10,6 +10,21 @@ minor release may contain breaking changes; they are always listed under
 
 ### Added
 
+- `prepareCommits`, `pushPrepared` and `checkPrepared`: build commits from frozen
+  inputs, push them once and prove whether they landed. One save is one commit;
+  an import is a chain of commits in one push.
+- Change sets (`kind: "changes"`): write and delete single files on top of the
+  current head, with the blob ids the writer started from. Unchanged files are
+  carried over without reading them, and a file that changed meanwhile is
+  reported instead of overwritten.
+- `readCommittedFile`, which checks the Git id and the recorded SHA-256, and
+  `walkCommits`, which lists commits with their parsed trailers.
+- `readHead` and `gitBlobId`.
+- `RemoteObjectReader.readHead` and `readBlob`. `readCommit` also returns the
+  message, author and committer.
+- The reserved trailer `Zas-Changes`.
+- A page about [moving from 0.1](https://github.com/Takazudo/zudo-artifacts-store/blob/main/docs/moving-from-0.1.md).
+
 ### Changed
 
 ### Deprecated
@@ -18,9 +33,33 @@ minor release may contain breaking changes; they are always listed under
 
 ### Fixed
 
+- `createBindingObjectReader` reports an executable file as a `blob`. It passed on
+  the provider's own type name before.
+- `createNativeGitTransport` answers `uncertain` when the connection was lost and
+  the head is still unchanged. It said `refused` before, although such a push can
+  still land.
+- `createBindingObjectReader` follows the pages of a long ref list.
+
 ### Security
 
 ### Breaking
+
+- The background delivery queue is gone: `runDeliverySlice`,
+  `DeliverySliceReport`, `DeliveryStore`, `DeliveryIntent`, `DeliveryLease`,
+  `DeliveryReceipt`, `SnapshotLoader`, `DestinationResolver`,
+  `nextDeliveryState`, `deliveryStatus`, `isRetryableClass`, `defaultRetryAt`
+  and their types. Use `prepareCommits` and `pushPrepared`.
+- `normalizePushedEvent` and the push event types are gone.
+- `./testing` no longer has `createMemoryDeliveryStore`,
+  `deliveryStoreConformance` and `faultInjectingStore`.
+- The error classes `destination-conflict`, `disabled` and `retry-exhausted` are
+  gone.
+- `DeliveryBudget` and `DEFAULT_DELIVERY_BUDGET` are now `PushBudget` and
+  `DEFAULT_PUSH_BUDGET`.
+- `RemoteObjectReader` has two more required methods, `readCommit` returns more
+  fields, and `ArtifactsRepoHandle` needs `readBlob`.
+
+Repositories written by 0.1 are read and continued without a change.
 
 ## 0.1.1 (2026-12-23)
 

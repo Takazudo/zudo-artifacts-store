@@ -63,10 +63,12 @@ export function encodeCommit(inputs: CommitInputs): EncodedGitObject {
   return { id: hashObject("commit", content), type: "commit", content };
 }
 
-/** What the package adds to every delivered checkpoint commit. */
-export interface DeliveryCommitSource {
+/** The inputs of one commit before its tree and parent are known. */
+export interface CommitSource {
   operationId: string;
-  snapshotDigest: Sha256Hex;
+  /** Which trailer pins the content: a whole snapshot or a change set. */
+  contentTrailer: "Zas-Snapshot" | "Zas-Changes";
+  contentDigest: Sha256Hex;
   author: GitSignature;
   committer: GitSignature;
   message: string;
@@ -74,14 +76,13 @@ export interface DeliveryCommitSource {
 }
 
 /**
- * Builds the commit inputs of one delivery intent: the application's
- * trailers followed by the package's `Zas-Operation` and `Zas-Snapshot`.
- * Applications must not use the reserved keys themselves.
+ * Builds the commit inputs: the application's trailers followed by the
+ * package's own. Applications must not use the reserved keys themselves.
  */
-export function deliveryCommitInputs(source: DeliveryCommitSource, tree: GitObjectId, parent: GitObjectId | null): CommitInputs {
+export function commitInputs(source: CommitSource, tree: GitObjectId, parent: GitObjectId | null): CommitInputs {
   const reserved = new Set(RESERVED_TRAILERS.map((key) => key.toLowerCase()));
   if (source.trailers.some(({ key }) => reserved.has(key.toLowerCase()))) invalid("reserved-commit-trailer");
-  if (!/^[0-9a-f]{64}$/.test(source.snapshotDigest)) invalid("invalid-snapshot-digest");
+  if (!/^[0-9a-f]{64}$/.test(source.contentDigest)) invalid("invalid-content-digest");
   return {
     tree,
     parent,
@@ -91,9 +92,27 @@ export function deliveryCommitInputs(source: DeliveryCommitSource, tree: GitObje
     trailers: [
       ...source.trailers,
       { key: "Zas-Operation", value: source.operationId },
-      { key: "Zas-Snapshot", value: source.snapshotDigest },
+      { key: source.contentTrailer, value: source.contentDigest },
     ],
   };
+}
+
+/**
+ * Splits a message written by `commitMessage` into its text and trailers.
+ * Only a last paragraph made entirely of `Key: value` lines counts as
+ * trailers, and never the first paragraph.
+ */
+export function splitCommitMessage(raw: string): { message: string; trailers: CommitTrailer[] } {
+  const text = raw.replace(/\s+$/u, "");
+  const split = text.lastIndexOf("\n\n");
+  if (split === -1) return { message: text, trailers: [] };
+  const trailers: CommitTrailer[] = [];
+  for (const line of text.slice(split + 2).split("\n")) {
+    const match = /^([A-Za-z0-9][A-Za-z0-9-]{0,63}): (.+)$/u.exec(line);
+    if (!match) return { message: text, trailers: [] };
+    trailers.push({ key: match[1]!, value: match[2]! });
+  }
+  return { message: text.slice(0, split).replace(/\s+$/u, ""), trailers };
 }
 
 /** Reads the tree and parent ids back out of encoded commit content. */
@@ -105,4 +124,19 @@ export function parseCommitHeader(content: Uint8Array): { tree: GitObjectId; par
   if (!OBJECT_ID.test(tree)) throw new TypeError("invalid-commit-object");
   const parents = lines.filter((line) => line.startsWith("parent ")).map((line) => line.slice(7));
   return { tree, parents };
+}
+
+/** Decodes a commit written by `encodeCommit`. */
+export function decodeCommit(content: Uint8Array): {
+  tree: GitObjectId; parents: GitObjectId[]; author: GitSignature; committer: GitSignature; message: string;
+} {
+  const text = new TextDecoder().decode(content);
+  const end = text.indexOf("\n\n");
+  const header = text.slice(0, end).split("\n");
+  const signature = (role: string): GitSignature => {
+    const match = new RegExp(`^${role} (.*) <([^<>]*)> (\\d+) [+-]\\d{4}$`).exec(header.find((line) => line.startsWith(`${role} `)) ?? "");
+    if (!match) throw new TypeError("invalid-commit-object");
+    return { name: match[1]!, email: match[2]!, timestamp: Number(match[3]) };
+  };
+  return { ...parseCommitHeader(content), author: signature("author"), committer: signature("committer"), message: text.slice(end + 2) };
 }
