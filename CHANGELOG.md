@@ -66,6 +66,12 @@ minor release may contain breaking changes; they are always listed under
   `DEFAULT_PUSH_BUDGET`.
 - `RemoteObjectReader` has two more required methods, `readCommit` returns more
   fields, and `ArtifactsRepoHandle` needs `readBlob`.
+- `RemoteObjectReader.readTree` must return every entry of the directory, with the
+  mode `40000` for directories. A tree that doesn't match its id is refused.
+- `ArtifactsCommitMetadata` requires `author`, `committer`, `authoredAt` and
+  `committedAt`. `ArtifactsTreeEntry.type` is a `string`, and the head hash in
+  `ArtifactsListRefsResult` can be `null`.
+- An application trailer named `Zas-Changes` is refused.
 
 Repositories written by 0.1 are read and continued without a change.
 
