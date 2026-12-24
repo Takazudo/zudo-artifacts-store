@@ -122,7 +122,7 @@ try {
   await page.goto("/");
   await page.locator("[data-open-search]:visible").first().click();
   const input = page.locator("[data-search-input]:visible").first();
-  await input.fill("checkpoint");
+  await input.fill("commit");
   await page.locator("[data-search-results]:visible a").first().waitFor();
   await input.fill("zxq987654321notfound");
   await page.locator("[data-search-results]:visible a").first().waitFor({ state: "detached" });

@@ -1,50 +1,62 @@
 ---
-title: 配信と復旧
-description: プッシュの応答が届かないときに、コミットを重複させずに復旧します。
+title: 保存と復旧
+description: コミットの存在を確かめてから保存完了を伝え、応答が届かないときも復旧します。
 sidebar_position: 1
 ---
 
-執筆者が第 7 版を記録した直後に、オフラインで編集を続けたとします。後でキューを処理するときも、コミットの内容は第 7 版のままです。通常の編集と自動保存はアプリのデータベース内で完結し、Git には書き込みません。
+自動保存などの編集途中の内容は、アプリのデータベースに置きます。執筆者が保存すると、アプリはコミットを一つ作り、その存在を確かめてから「保存しました」と伝えます。
 
-## 一度だけ記録する
+## 保存の手順
 
-1. アプリ側のトランザクションで書き込み権限と対象の版を確認します。
-2. 不変のスナップショットと永続的な配信要求 `DeliveryIntent` を一緒に保存します。操作には一意の ID とリポジトリ内で単調増加する連番を付け、作成者と時刻を固定します。`snapshotManifestDigest` でマニフェストのダイジェストを記録します。
-3. トランザクションの確定後に保存完了を表示し、配信は別途予約します。どちらかの書き込みに失敗したら両方を取り消します。
+1. 書き込み権限を確認します。同じリポジトリへの保存は一度に一つだけにします。
+2. 入力をデータベースに固定します。内容またはそのダイジェスト、メッセージ、作成者、時刻です。続いて、最後に確認した先頭を `base` に指定して `prepareCommits` を呼びます。
+3. プッシュの前に `prepared.head` を予定のコミットとして保存します。何を待っていたのかが分からないと、応答が届かなかったときに結果を判定できません。
+4. `pushPrepared` を呼びます。
+5. `committed` が返ったら、コミットの記録、先頭の更新、そのコミットに含まれる編集途中の内容の削除を、一つのトランザクションで行います。
 
-## 順番に配信する
+過去の版の取り込みも同じ操作で、コミットを複数渡します。`prepared.commits` は渡した件数より少ないことがあります。残りはプッシュの後に `prepared.head` を基点にして用意します。
 
-バックグラウンドで `runDeliverySlice` を呼びます。ストアは各キューの先頭から処理権を貸し出します。読み込むのは記録済みのバイト列だけです。`refs/heads/main` に複数のコミットを直列につないで一度に送り、要求ごとに配信結果を保存します。古い処理からの書き込みはリーストークンで防ぎます。配信先が未設定なら要求はキューに残ります。
+## 結果ごとの対応
 
-## 応答が届かないとき
+| `pushPrepared` の結果 | 意味と対応 |
+| --- | --- |
+| `committed` | コミットはリポジトリにあります。 |
+| `diverged` | ブランチが別の場所に進んでいます。上書きはしていません。先頭を読んでから対応を決めます。 |
+| `refused` | 今回のプッシュは反映されていません。容量不足かトークンの期限切れかなどは `errorClass` で分かります。 |
+| `unknown` | 後から反映される可能性があります。保存待ちのままにして、時間をおいて確認します。 |
 
-送信後のタイムアウトでは結果が分かりません。次の処理でリモートを照合するまで画面では配信待ちと表示します。プッシュイベントは照合のきっかけに使えますが、成功の証明にはなりません。
+`unknown` が返ったときや、プロセス自体が止まったときは、保存しておいた予定のコミットを確認します。
 
 ```ts
-import { deliveryStatus } from "@takazudo/zudo-artifacts-store";
+import {
+  checkPrepared, type PushTarget, type RemoteObjectReader,
+} from "@takazudo/zudo-artifacts-store";
 
-if (deliveryStatus("unknown", true) !== "delivery-pending") {
-  throw new Error("Keep the checkpoint pending");
+export async function resume(
+  target: PushTarget, remote: RemoteObjectReader,
+) {
+  switch (await checkPrepared(target, { remote })) {
+    case "committed": return "record the commit";
+    case "absent": return "push the same commit again";
+    case "diverged": return "stop and look at the repository";
+    case "unknown": return "ask again later";
+  }
 }
 ```
 
-| リモートの状態 | 対応 |
-| --- | --- |
-| 予定したコミット列がある | 配信結果を復元し、記録済みの先頭を進めます。 |
-| 先頭が想定した親のままで、コミット列がない | 同じ入力で再試行を予約します。 |
-| 別の履歴に進んでいる | 競合として停止します。運用担当者が配信先と書き込み元を確認し、競合を解決してから再試行します。 |
-| 判定できない | 結果不明のままにして、再送前にもう一度照合します。 |
+送り直すときは、固定した入力から同じコミットを作り、そのままプッシュします。前回のプッシュが届いていれば、`pushPrepared` がそれを見つけて `committed` を返します。新しい内容で作り直したり、強制プッシュしたりしてはいけません。
 
-強制プッシュは行いません。リポジトリの容量不足には、新しい世代のリポジトリを用意し、保存した入力と配信結果から履歴を再構築できます。アカウント全体の容量不足には運用担当者の対応が必要です。
+## 一部のファイルだけを変える
 
-## 障害を再現する
+`kind: "changes"` を使うと、指定したファイルだけを書き込みまたは削除し、残りはそのまま引き継ぎます。執筆者が触れたパスはすべて、編集を始めた時点の blob ID と一緒に `expect` に並べます。ほかの人が先に変更していた場合は、コミットの代わりに `changed` と該当するパスが返ります。
 
-[最初の例](../getting-started/quick-start.mdx)の `await deliver();` を次のコードに置き換えます。プッシュは成功しても応答が届かない状況を再現します。2 回目の処理では再送せず、配信結果を復元できます。
+## 応答が届かない状況を再現する
+
+[最初の例](../getting-started/quick-start.mdx)で、`const outcome` から始まる 2 行を次のコードに置き換えます。リモートは最初のプッシュを受け付けますが、応答は届きません。2 回目の呼び出しではコミットがすでにあると分かるので、再びプッシュすることはありません。
 
 ```ts
-remote.inject({ kind: "drop-response" });
-await deliver();
-if (store.job("save-1")?.state !== "unknown") throw new Error();
-await deliver();
-if (remote.pushCount("note") !== 1) throw new Error();
+git.inject({ kind: "drop-response" });
+if ((await push()).kind !== "unknown") throw new Error();
+if ((await push()).kind !== "committed") throw new Error();
+if (git.pushCount("note") !== 1) throw new Error();
 ```
