@@ -44,9 +44,9 @@ export async function resume(
 }
 ```
 
-To send a commit again, build it from the same frozen inputs and push it unchanged. If an earlier push arrived after all, `pushPrepared` finds it and returns `committed`.
+To send a commit again, build it from the same frozen inputs and push it unchanged. If an earlier push arrived after all, `pushPrepared` finds it and returns `committed`. Never build it from newer content, and never force-push.
 
-Tell the writer that a save failed only after a `refused` with no earlier `unknown` for the same commit. That earlier push may still land. Never build it from newer content, and never force-push.
+Tell the writer that a save failed only after a `refused` with no earlier `unknown` for the same commit. That earlier push may still land.
 
 ## Change single files
 
