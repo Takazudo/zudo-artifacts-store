@@ -186,23 +186,23 @@ importers:
   .:
     dependencies:
       '@takazudo/zfb':
-        specifier: 10.1.0
-        version: 10.1.0
+        specifier: 10.2.0
+        version: 10.2.0
       '@takazudo/zfb-md-wasm':
-        specifier: 10.1.0
-        version: 10.1.0(supports-color@10.2.2)
+        specifier: 10.2.0
+        version: 10.2.0(supports-color@10.2.2)
       '@takazudo/zfb-runtime':
-        specifier: 10.1.0
-        version: 10.1.0(@takazudo/zfb@10.1.0)
+        specifier: 10.2.0
+        version: 10.2.0(@takazudo/zfb@10.2.0)
       '@takazudo/zudo-doc':
-        specifier: 19.2.0
-        version: 19.2.0(@takazudo/zfb-md-wasm@10.1.0(supports-color@10.2.2))(@takazudo/zfb-runtime@10.1.0(@takazudo/zfb@10.1.0))(@takazudo/zfb@10.1.0)(@types/node@26.6.12)(diff@9.0.0)(zod@4.6.7)
+        specifier: 19.3.1
+        version: 19.3.1(@takazudo/zfb-md-wasm@10.2.0(supports-color@10.2.2))(@takazudo/zfb-runtime@10.2.0(@takazudo/zfb@10.2.0))(@takazudo/zfb@10.2.0)(@types/node@26.6.12)(diff@9.0.0)(zod@4.6.7)
       diff:
         specifier: 9.0.0
         version: 9.0.0
       minisearch:
-        specifier: 7.2.0
-        version: 7.2.0
+        specifier: 7.3.0
+        version: 7.3.0
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -220,8 +220,8 @@ importers:
         specifier: 26.6.12
         version: 26.6.12
       cf:
-        specifier: 1.3.0
-        version: 1.3.0(@types/node@26.6.12)
+        specifier: 1.4.0
+        version: 1.4.0(@types/node@26.6.12)
       html-validate:
         specifier: 11.30.0
         version: 11.30.0
@@ -865,47 +865,47 @@ packages:
   '@speed-highlight/core@1.2.24':
     resolution: {integrity: sha512-qeW2e1l78afw8VhRPfPQ1Gjj+KU5XFQ/OFV5ti6eTa9bruO7mJyZtA4vw0ofqmA3tKCkROE9xLk3VZoeRc98nw==}
 
-  '@takazudo/zfb-darwin-arm64@10.1.0':
-    resolution: {integrity: sha512-S2iIzph3NoR+ZjH2hC0UHfO9H590FFi9Gs1k40bg5pIWsgtZ5kkCQbRzRGMJsU5Ngsg7JtL1B62vNPJxuvT1ag==}
+  '@takazudo/zfb-darwin-arm64@10.2.0':
+    resolution: {integrity: sha512-EQkaAOoifO61FMh/1zrAn9HRODEwbSko9VsvkLd/1UufvQO8pwTyN18WPYmF8R4spujH5YMV+UNsfP6TrC36uQ==}
     cpu: [arm64]
     os: [darwin]
 
-  '@takazudo/zfb-darwin-x64@10.1.0':
-    resolution: {integrity: sha512-lobRXwYgIpvtT2rOC0+KdsIM/zcHK23dyRXqI8NlQjSV9UG1HRdptorLVIMyVw6hAcZsf3kaTlWPOy7DZ0dvKQ==}
+  '@takazudo/zfb-darwin-x64@10.2.0':
+    resolution: {integrity: sha512-ImtP0MJ9jf2dyc8a+LUF5x7me4xwM7oEpMJ6h8Kr6ISGjTqjmUJaPMnfoYwuCTWMMTmJU9GoQcgyhbzIBStPKg==}
     cpu: [x64]
     os: [darwin]
 
-  '@takazudo/zfb-linux-arm64-gnu@10.1.0':
-    resolution: {integrity: sha512-5M43WRmq0b/Qg+mH1O4Dh44SEBwApJduAtfeQyAfhE4Wyo6l3ftb7Z2djds0VLf/cRxH3I8LXhXfR2RUnH43Gw==}
+  '@takazudo/zfb-linux-arm64-gnu@10.2.0':
+    resolution: {integrity: sha512-v7SjHjBtZFE3dCrqPWYId0fgGfzG12QHHyfEXJcbiKdWR70Awv7zObSicwo+9KaZmLUc9hTQKoTpnP7glOL39Q==}
     cpu: [arm64]
     os: [linux]
 
-  '@takazudo/zfb-linux-x64-gnu@10.1.0':
-    resolution: {integrity: sha512-87UH8liMKftVHntMEuIILiMTbSn8ewfuJDgwHK64vFBSAQcmzjSph5B3cEBV/WpTm/S7YRL6Crg+wsLEfC3Mjg==}
+  '@takazudo/zfb-linux-x64-gnu@10.2.0':
+    resolution: {integrity: sha512-3wmLYxAIoevzkLIwJ1csfe+YFKLHfR82GhTIMF6iLX052/fvyG1iDTx2v2V9ixJPXwYhsl4pP95j9ViVQqs4JQ==}
     cpu: [x64]
     os: [linux]
 
-  '@takazudo/zfb-md-wasm@10.1.0':
-    resolution: {integrity: sha512-+fVZbgOCR35PcPEyS7ZkfVaAhIlKzuSOtCya5eTU99EdvfWTUZoOGN/RGpM/ryVUy1TUaVuC+w/QlWQVaE/lAQ==}
+  '@takazudo/zfb-md-wasm@10.2.0':
+    resolution: {integrity: sha512-ZsPW9XCwwV6UgZuyog3Tq4h7CbF7beDPDbfqhbNPflB2B+7iEFgy7cFvp+sEyHO4jTEFOjHW9Jrpnk4AUZsZbQ==}
     engines: {node: '>=20.0.0', pnpm: '>=10.0.0'}
 
-  '@takazudo/zfb-runtime@10.1.0':
-    resolution: {integrity: sha512-ZlVEanQW1QE5Ud/t2iABYBw1kCpbhG3GbmVEgxKN0fRCi6ZJRUrsVLHQ0/vdDKBM4i78b+BjLuRAK9QpRbIrZQ==}
+  '@takazudo/zfb-runtime@10.2.0':
+    resolution: {integrity: sha512-uf2wTtKe5p8JRgiWXtLdbHDCQqpukn+AH7jOSPU3U/SD0/OIeaRUUa+tFER7mP27NbXmAJO9NhQnauUGspXytQ==}
     engines: {node: '>=24.0.0', pnpm: '>=10.0.0'}
     peerDependencies:
-      '@takazudo/zfb': 10.1.0
+      '@takazudo/zfb': 10.2.0
 
-  '@takazudo/zfb-slugify@10.1.0':
-    resolution: {integrity: sha512-aWH6kEsqCGgPrHzeuiYwbekT3efnd5mpqrlAGDodt4DV7NeTSMH/jcJ+mr940YiTkYFHbqZcfU4bzCcz6J4hCw==}
+  '@takazudo/zfb-slugify@10.2.0':
+    resolution: {integrity: sha512-GhSHvEV6SSFNfLoP8mx6jTkq/VQX/56ufqzTNCcxDNHAngh4ALFsZvgvExEa+6SYjoZT8cCOo2pCHNI9qy8X1A==}
     engines: {node: '>=24.0.0', pnpm: '>=10.0.0'}
 
-  '@takazudo/zfb-win32-x64-msvc@10.1.0':
-    resolution: {integrity: sha512-Ck8yibmr6X5rSZJ/XXUM40os+KUwp1XcCCcjBfBmWIzfhprsii6ivQuKZFbl5VubBraHiWX+ui9NVy7At5LYhA==}
+  '@takazudo/zfb-win32-x64-msvc@10.2.0':
+    resolution: {integrity: sha512-fpZn4kYjgxM7cZ6nViqOnT92TOdpCkYhW2T8MkZMPXj6jLOYCoZPf5u3ulJzrYkUGtnYo7jGN3pGC37NPaVm2w==}
     cpu: [x64]
     os: [win32]
 
-  '@takazudo/zfb@10.1.0':
-    resolution: {integrity: sha512-Fip/jIGOyJPfL0qZEq12jCVnY+XOgO4n6Vl0fau3MqWFbNkVpdESzLXJLbP+9GDSdcqSjULs2oK93WAsJkruow==}
+  '@takazudo/zfb@10.2.0':
+    resolution: {integrity: sha512-WZw8dBk0KMRxSy87svhTeLiamJ3TBwlaxxD9j/1Z1SYWRUClLBB64uNNoSbNe8TDcPQzCEe78w9nlBGXgJAP1w==}
     engines: {node: '>=24.0.0', pnpm: '>=10.0.0'}
     hasBin: true
 
@@ -913,18 +913,18 @@ packages:
     resolution: {integrity: sha512-LfChupZ3AbGWIGTUoyy5b0DdOVgfBvFYC0713BMUBqPWpDuIK7hIKhunmntRDTGYNTLelEl/UkspodsnZi56fg==}
     engines: {node: '>=22.12.0'}
 
-  '@takazudo/zudo-doc@19.2.0':
-    resolution: {integrity: sha512-D7bBaZifkceabg7tvUVtMv1/QEJF22pXQR0rCFtRPkgGQjQ7VQwXC0xThVP0+GTikjbgMHMNjoyW2JFV6N267A==}
+  '@takazudo/zudo-doc@19.3.1':
+    resolution: {integrity: sha512-7fU1+cs0JuH3vh5R/zbqUcaRRa4m5iBr9sFLZeWMrBnlm6MRgxPfZ/UJcYSsW1bXrX12v4l1uQPuifXXlHRwwg==}
     engines: {node: '>=26.15.0'}
     hasBin: true
     peerDependencies:
       '@modelcontextprotocol/sdk': 1.32.3
-      '@takazudo/zdtp': ^0.11.0
-      '@takazudo/zfb': ^10.1.0
-      '@takazudo/zfb-md-wasm': ^10.1.0
-      '@takazudo/zfb-runtime': ^10.1.0
+      '@takazudo/zdtp': ^0.11.0 || ^0.12.0
+      '@takazudo/zfb': ^10.2.0
+      '@takazudo/zfb-md-wasm': ^10.2.0
+      '@takazudo/zfb-runtime': ^10.2.0
       '@takazudo/zudo-doc-history-server': ^19.0.0
-      diff: ^8.0.0 || ^9.0.0
+      diff: ^8.0.0 || ^9.0.0 || ^10.0.0
       katex: ^0.18.2 || ^0.19.0
       zod: ^4.3.6
     peerDependenciesMeta:
@@ -941,8 +941,8 @@ packages:
       katex:
         optional: true
 
-  '@takazudo/zudo-icons@0.1.1':
-    resolution: {integrity: sha512-m3h6RqoJYWaxGZOooDG16ez0SCRxqmck00yeZfuR0TMx6xW7lHfubJbHwohiNOjchFJkzN8qZv9Av/GQ01aJjg==}
+  '@takazudo/zudo-icons@0.2.0':
+    resolution: {integrity: sha512-i1q3yg1Qcr7fP7Rew+hSs72PgoDal5JNplATv91sfDtw5UpLxRwAeCpuBTOB6QWWt6l2pNQRPH4MDMylDASpow==}
 
   '@types/debug@4.1.13':
     resolution: {integrity: sha512-KSVgmQmzMwPlmtljOomayoR89W4FynCAi3E8PPs7vmDVPe84hT+vGPKkJfThkmXs0x0jAaa9U8uW8bbfyS2fWw==}
@@ -1106,8 +1106,8 @@ packages:
   ccount@2.0.1:
     resolution: {integrity: sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg==}
 
-  cf@1.3.0:
-    resolution: {integrity: sha512-rY1iTrwsIwTEo2nH1JnOWjlU9+qp1Q/i+7RnfCComYIrRAhuDn4Dbjk8unkejfWyfzfZkVRiy9mWmJyTGhTbfg==}
+  cf@1.4.0:
+    resolution: {integrity: sha512-GTnhtXyZ8DxHu0Gm7Y1sR+Aqu40M8v1ywq1S6VYVAwMq4lx2+Sjqa7r/y89W63IOspZ25RwDqnE0j2/rv0Shxg==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
@@ -1197,8 +1197,8 @@ packages:
   graceful-fs@4.2.12:
     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
 
-  hono@4.13.27:
-    resolution: {integrity: sha512-5C6wX4P3eIpQpE7bLNu5ED904q9OrKPP4DkXBlu/PAW20332ttTi/bbZF9j5PC60g7jkSxe6BOzkB6XLciq2mQ==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   html-validate@11.30.0:
@@ -1257,6 +1257,9 @@ packages:
 
   mdast-util-from-markdown@2.1.0:
     resolution: {integrity: sha512-KRLgmPaP2H1ul2bpoJkOS+9pAcDAAj9Nu1mqLnh8NLeJG5tlvj42TH80PIGBpROWlRXLk0lDrWNuZCFy/tsB4A==}
+
+  mdast-util-math@3.0.0:
+    resolution: {integrity: sha512-Tl9GBNeG/AhJnQM221bJR2HPvLOSnLE/T9cJI9tlc6zwQk2nPk/4f0cHkOdEixQPC/j8UtKDdITswvLAy1OZ1w==}
 
   mdast-util-mdx-expression@2.0.1:
     resolution: {integrity: sha512-J6f+9hUp+ldTZqKRSg7Vw5V6MqjATc+3E4gf3CFNcuZNWD8XdyI6zQ8GqH7f8169MM6P7hMBRDVGnn7oHB9kXQ==}
@@ -1366,8 +1369,8 @@ packages:
   minimist@1.2.8:
     resolution: {integrity: sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==}
 
-  minisearch@7.2.0:
-    resolution: {integrity: sha512-dqT2XBYUOZOiC5t2HRnwADjhNS2cecp9u+TJRiJ1Qp/f5qjkeT5APcGPjHw+bz89Ms8Jp+cG4AlE+QZ/QnDglg==}
+  minisearch@7.3.0:
+    resolution: {integrity: sha512-dFOn261UbRa6cNNnqBCclMQhxfsCKj1RoiYADll9z38mk0Usk791AASyc3iznUCXTmzRu7W0Gpd+tQJ6hlzKdQ==}
 
   ms@2.1.3:
     resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
@@ -1465,6 +1468,9 @@ packages:
 
   unist-util-is@6.0.1:
     resolution: {integrity: sha512-LsiILbtBETkDz8I9p1dQ0uyRUWuaQzd/cuEeS1hoRSyW5E5XGmTzlwY1OrNzzakGowI9Dr/I8HVaw4hTtnxy8g==}
+
+  unist-util-remove-position@5.0.0:
+    resolution: {integrity: sha512-Hp5Kh3wLxv0PHj9m2yZhhLt58KzPtEYKQQ4yxfYFEO7EvHwzyDYnduhHnY1mDxoqr7VUwVuHXk9RXKIiYS1N8Q==}
 
   unist-util-stringify-position@4.0.0:
     resolution: {integrity: sha512-0ASV06AAoKCDkS2+xw5RXJywruurpbC4JZSm7nr7MOt1ojAzvyyaO+UxZf18j8FCF6kmzCZKcAgN/yu2gm2XgQ==}
@@ -1953,55 +1959,56 @@ snapshots:
 
   '@speed-highlight/core@1.2.24': {}
 
-  '@takazudo/zfb-darwin-arm64@10.1.0':
+  '@takazudo/zfb-darwin-arm64@10.2.0':
     optional: true
 
-  '@takazudo/zfb-darwin-x64@10.1.0':
+  '@takazudo/zfb-darwin-x64@10.2.0':
     optional: true
 
-  '@takazudo/zfb-linux-arm64-gnu@10.1.0':
+  '@takazudo/zfb-linux-arm64-gnu@10.2.0':
     optional: true
 
-  '@takazudo/zfb-linux-x64-gnu@10.1.0':
+  '@takazudo/zfb-linux-x64-gnu@10.2.0':
     optional: true
 
-  '@takazudo/zfb-md-wasm@10.1.0(supports-color@10.2.2)':
+  '@takazudo/zfb-md-wasm@10.2.0(supports-color@10.2.2)':
     dependencies:
       '@types/mdast': 4.0.4
       mdast-util-directive: 3.2.1(supports-color@10.2.2)
+      mdast-util-math: 3.0.0(supports-color@10.2.2)
       mdast-util-mdx: 3.0.0(supports-color@10.2.2)
     transitivePeerDependencies:
       - supports-color
 
-  '@takazudo/zfb-runtime@10.1.0(@takazudo/zfb@10.1.0)':
+  '@takazudo/zfb-runtime@10.2.0(@takazudo/zfb@10.2.0)':
     dependencies:
-      '@takazudo/zfb': 10.1.0
-      hono: 4.13.27
+      '@takazudo/zfb': 10.2.0
+      hono: 4.13.28
 
-  '@takazudo/zfb-slugify@10.1.0': {}
+  '@takazudo/zfb-slugify@10.2.0': {}
 
-  '@takazudo/zfb-win32-x64-msvc@10.1.0':
+  '@takazudo/zfb-win32-x64-msvc@10.2.0':
     optional: true
 
-  '@takazudo/zfb@10.1.0':
+  '@takazudo/zfb@10.2.0':
     dependencies:
-      '@takazudo/zfb-slugify': 10.1.0
+      '@takazudo/zfb-slugify': 10.2.0
     optionalDependencies:
-      '@takazudo/zfb-darwin-arm64': 10.1.0
-      '@takazudo/zfb-darwin-x64': 10.1.0
-      '@takazudo/zfb-linux-arm64-gnu': 10.1.0
-      '@takazudo/zfb-linux-x64-gnu': 10.1.0
-      '@takazudo/zfb-win32-x64-msvc': 10.1.0
+      '@takazudo/zfb-darwin-arm64': 10.2.0
+      '@takazudo/zfb-darwin-x64': 10.2.0
+      '@takazudo/zfb-linux-arm64-gnu': 10.2.0
+      '@takazudo/zfb-linux-x64-gnu': 10.2.0
+      '@takazudo/zfb-win32-x64-msvc': 10.2.0
 
   '@takazudo/zudo-artifacts-store@0.2.0': {}
 
-  '@takazudo/zudo-doc@19.2.0(@takazudo/zfb-md-wasm@10.1.0(supports-color@10.2.2))(@takazudo/zfb-runtime@10.1.0(@takazudo/zfb@10.1.0))(@takazudo/zfb@10.1.0)(@types/node@26.6.12)(diff@9.0.0)(zod@4.6.7)':
+  '@takazudo/zudo-doc@19.3.1(@takazudo/zfb-md-wasm@10.2.0(supports-color@10.2.2))(@takazudo/zfb-runtime@10.2.0(@takazudo/zfb@10.2.0))(@takazudo/zfb@10.2.0)(@types/node@26.6.12)(diff@9.0.0)(zod@4.6.7)':
     dependencies:
       '@babel/parser': 8.1.9
       '@inquirer/prompts': 10.0.2(@types/node@26.6.12)
-      '@takazudo/zfb': 10.1.0
-      '@takazudo/zfb-runtime': 10.1.0(@takazudo/zfb@10.1.0)
-      '@takazudo/zudo-icons': 0.1.1
+      '@takazudo/zfb': 10.2.0
+      '@takazudo/zfb-runtime': 10.2.0(@takazudo/zfb@10.2.0)
+      '@takazudo/zudo-icons': 0.2.0
       esbuild: 0.28.2
       fs-extra: 11.4.1
       minimist: 1.2.8
@@ -2013,12 +2020,12 @@ snapshots:
       yaml: 2.9.1
       zod: 4.6.7
     optionalDependencies:
-      '@takazudo/zfb-md-wasm': 10.1.0(supports-color@10.2.2)
+      '@takazudo/zfb-md-wasm': 10.2.0(supports-color@10.2.2)
       diff: 9.0.0
     transitivePeerDependencies:
       - '@types/node'
 
-  '@takazudo/zudo-icons@0.1.1': {}
+  '@takazudo/zudo-icons@0.2.0': {}
 
   '@types/debug@4.1.13':
     dependencies:
@@ -2124,7 +2131,7 @@ snapshots:
 
   ccount@2.0.1: {}
 
-  cf@1.3.0(@types/node@26.6.12):
+  cf@1.4.0(@types/node@26.6.12):
     dependencies:
       '@cloudflare/build-output-utils': 1.0.5
       '@cloudflare/config': 1.3.1
@@ -2226,7 +2233,7 @@ snapshots:
 
   graceful-fs@4.2.12: {}
 
-  hono@4.13.27: {}
+  hono@4.13.28: {}
 
   html-validate@11.30.0:
     dependencies:
@@ -2289,6 +2296,18 @@ snapshots:
       micromark-util-symbol: 2.0.1
       micromark-util-types: 2.0.3
       unist-util-stringify-position: 4.0.0
+    transitivePeerDependencies:
+      - supports-color
+
+  mdast-util-math@3.0.0(supports-color@10.2.2):
+    dependencies:
+      '@types/hast': 3.0.5
+      '@types/mdast': 4.0.4
+      devlop: 1.1.0
+      longest-streak: 3.1.0
+      mdast-util-from-markdown: 2.1.0(supports-color@10.2.2)
+      mdast-util-to-markdown: 2.2.6
+      unist-util-remove-position: 5.0.0
     transitivePeerDependencies:
       - supports-color
 
@@ -2537,7 +2556,7 @@ snapshots:
 
   minimist@1.2.8: {}
 
-  minisearch@7.2.0: {}
+  minisearch@7.3.0: {}
 
   ms@2.1.3: {}
 
@@ -2672,6 +2691,11 @@ snapshots:
   unist-util-is@6.0.1:
     dependencies:
       '@types/unist': 3.0.3
+
+  unist-util-remove-position@5.0.0:
+    dependencies:
+      '@types/unist': 3.0.3
+      unist-util-visit: 5.2.0
 
   unist-util-stringify-position@4.0.0:
     dependencies:

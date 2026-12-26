@@ -8,7 +8,7 @@
 | pnpm | 12.30.1 (corepack, with integrity) | `packageManager` in `package.json`, `mise.toml` |
 | TypeScript | 7.1.2 | `devDependencies` |
 | Vitest | 5.1.2 | `devDependencies` |
-| mdx-formatter | 1.3.4 | `devDependencies` |
+| mdx-formatter | 2.0.0 | `devDependencies` |
 
 Consumers need Node ≥ 22.12 or a current Workers runtime (`engines.node`).
 Dependencies are exact versions and installs use the frozen lockfile:
