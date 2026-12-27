@@ -1,7 +1,7 @@
 name: CI
 on:
   pull_request:
-    branches: [main]
+    branches: [main, develop]
   push:
     branches: [main]
 permissions:
@@ -25,6 +25,8 @@ jobs:
           package-manager-cache: false
       - run: bash scripts/release/setup-toolchain.sh
       - run: pnpm install --frozen-lockfile
+      - run: node scripts/agent-workflows/check.mjs
+      - run: node --test scripts/agent-workflows/contract.test.mjs
       - run: pnpm format:md:check
       - run: pnpm build
       - run: pnpm typecheck

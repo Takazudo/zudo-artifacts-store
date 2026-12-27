@@ -40,3 +40,27 @@ pnpm pack:check      # builds, then checks the npm archive file list
 ```
 
 Releases follow `RELEASE.md`; do not publish from a local checkout.
+
+## Development and release routing
+
+After cutover, branch ordinary changes from develop and target develop,
+including main back-sync. Before develop exists, target main for the migration.
+Only reviewed release rounds or authorized production corrections target
+main thereafter. Both PR bases run verify, engines-floor and validate.
+No label or commit marker waives checks. Only main can deploy or publish.
+Follow doc/AGENTS.md inside doc/. Keep these procedures out of public content.
+
+Read the corresponding file directly if discovery is unavailable. Codex and
+Grok Build Agents Window use these sources. Apply shared rules once even
+when a client loads both guides. Mutations require explicit invocation.
+
+- .agents/skills/l-release/SKILL.md (also l-make-release)
+- .agents/skills/l-release-audit/SKILL.md
+- .agents/skills/l-release-recover/SKILL.md
+- .agents/skills/l-zudo-bump/SKILL.md
+- .agents/skills/l-deps-bump/SKILL.md
+
+Run `node scripts/agent-workflows/check.mjs` (use `--write` to regenerate
+thin entries) and `node --test scripts/agent-workflows/contract.test.mjs`.
+For dependency changes review both independent pnpm roots, their exact
+pins and age policy. Only @takazudo/* bypasses the 24-hour minimum.

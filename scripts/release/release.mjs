@@ -104,7 +104,7 @@ function pages(path, key) {
 }
 
 function releaseRuns() {
-  return orEmpty(() => pages(`repos/${repo}/actions/workflows/${workflowFile}/runs?event=workflow_dispatch&branch=main`, "workflow_runs"), []);
+  return pages(`repos/${repo}/actions/workflows/${workflowFile}/runs?event=workflow_dispatch&branch=main`, "workflow_runs");
 }
 
 function runsFor(version, mode) {
@@ -118,12 +118,20 @@ function ciRun(sha) {
   return runs.find(run => run.status === "completed" && run.conclusion === "success") ?? runs[0] ?? null;
 }
 
-function publishStepState(runId) {
+function publishStepState(run) {
+  // The jobs endpoint defaults to the latest attempt. Never infer an earlier
+  // attempt's outcome from a rerun, missing history or an unfinished job.
+  if (run.run_attempt !== 1 || run.status !== "completed") return "unknown";
+  const runId = run.id;
   const jobs = pages(`repos/${repo}/actions/runs/${runId}/jobs`, "jobs");
-  const job = jobs.find(j => j.name === "publish");
-  const step = job?.steps?.find(s => s.name === PUBLISH_STEP);
-  if (!step || step.status === "queued" || step.conclusion === "skipped") return "not-started";
-  if (step.status !== "completed") return "running";
+  const matches = jobs.filter(job => job.name === "publish");
+  if (matches.length !== 1 || matches[0].status !== "completed") return "unknown";
+  const [job] = matches;
+  const steps = (job.steps ?? []).filter(step => step.name === PUBLISH_STEP);
+  if (!steps.length && job.conclusion === "skipped") return "not-started";
+  if (steps.length !== 1 || steps[0].status !== "completed") return "unknown";
+  const [step] = steps;
+  if (step.conclusion === "skipped") return "not-started";
   return step.conclusion === "success" ? "succeeded" : "failed-after-start";
 }
 
@@ -210,7 +218,8 @@ function nextStep(report, version, packument) {
   const active = publishRuns.find(run => run.status !== "completed");
   if (active) return { step: "wait", detail: `publish run ${active.id} is ${active.status}`, url: active.html_url };
   for (const run of publishRuns) {
-    const state = publishStepState(run.id);
+    const state = publishStepState(run);
+    if (state === "unknown") return { step: "hold", detail: `publish run ${run.id} lacks conclusive job evidence. Stop and reconcile with the owner.`, url: run.html_url };
     if (state !== "not-started") {
       return {
         step: "reconcile", detail: `publish run ${run.id} reached npm publish (${state}) but ${version} is not visible yet`,
@@ -237,8 +246,11 @@ async function verifyRelease({ version }) {
   assert.ok(version, "--version is required");
   const packument = await registryJSON(undefined, { allowMissing: true });
   const runs = runsFor(version, "publish");
-  const result = { version, runs: runs.map(run => ({ id: run.id, status: run.status, conclusion: run.conclusion, publishStep: publishStepState(run.id), url: run.html_url })) };
-  const source = runs.find(run => run.run_attempt === 1 && publishStepState(run.id) !== "not-started");
+  const result = { version, runs: runs.map(run => ({ id: run.id, status: run.status, conclusion: run.conclusion, publishStep: publishStepState(run), url: run.html_url })) };
+  if (result.runs.some(run => run.publishStep === "unknown")) {
+    return { ...result, verdict: "hold", advice: "incomplete publish evidence: stop and reconcile with the owner" };
+  }
+  const source = result.runs.find(run => run.publishStep !== "not-started");
   if (!source) {
     result.verdict = packument && Object.hasOwn(packument.versions ?? {}, version) ? "foreign" : "absent";
     result.advice = result.verdict === "foreign" ? "the version exists without a publish run from this workflow: stop and report" : "no publish attempt reached npm";
@@ -291,8 +303,8 @@ async function publishRelease({ version, rehearsal, digest, confirm, yes }) {
   const record = checkCandidate(dir, { mode: "dry-run", sha, version, run: String(rehearsal), attempt: "1", ci: String(ciRun(sha)?.id), digest });
   available(await registryJSON(undefined, { allowMissing: true }), version, firstReleaseAt(sha, version));
   const previous = runsFor(version, "publish");
-  assert.ok(!previous.some(run => run.status !== "completed" || publishStepState(run.id) !== "not-started"),
-    "an earlier publish attempt for this version is running or reached npm: run verify and reconcile instead");
+  assert.ok(!previous.some(run => run.status !== "completed" || publishStepState(run) !== "not-started"),
+    "an earlier publish attempt for this version cannot be proven skipped: run verify and reconcile instead");
   const summary = { version, sha, rehearsal, digest, integrity: record.integrity, files: record.files.length };
   if (confirm && !yes) return { ...summary, state: "awaiting-confirmation", next: "re-run with --yes after the owner approves" };
   const runId = await dispatch({ mode: "publish", revision: sha, version, rehearsal: String(rehearsal), digest });
@@ -304,7 +316,18 @@ async function publishRelease({ version, rehearsal, digest, confirm, yes }) {
 function prepare({ positional, options }) {
   assert.equal(git("status", "--porcelain=v1", "--untracked-files=all"), "", "dirty checkout");
   git("fetch", "--quiet", "origin", "main");
-  assert.equal(git("rev-parse", "HEAD"), git("rev-parse", "origin/main"), "start from the current origin/main");
+  const main = git("rev-parse", "origin/main");
+  if (Object.hasOwn(options, "develop")) {
+    assert.match(options.develop, /^[0-9a-f]{40}$/);
+    git("fetch", "--quiet", "origin", "develop");
+    git("merge-base", "--is-ancestor", options.develop, "origin/develop");
+    const commits = git("rev-list", "--first-parent", "--reverse", "--parents", main + "..HEAD").split("\n");
+    assert.deepEqual(commits[0].split(" ").slice(1), [main, options.develop], "expected frozen merge from current main");
+    assert.ok(commits.slice(1).every(line => line.split(" ").length === 2), "unexpected later merge");
+    assert.equal(readJSON("package.json").version, JSON.parse(git("show", main + ":package.json")).version);
+  } else {
+    assert.equal(git("rev-parse", "HEAD"), main, "start from the current origin/main");
+  }
   const base = readJSON("package.json").version;
   const result = plan(base, readFileSync("CHANGELOG.md", "utf8"), positional[0], options["major-approved"]);
   const branch = `release/v${result.version}`;
