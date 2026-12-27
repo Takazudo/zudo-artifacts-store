@@ -74,6 +74,50 @@ test("standalone root and doc imports, canonical entries and alias without HOME"
   unlinkSync(join(root, ".agents/skills/l-release/SKILL.md"));
   assert.throws(() => check(root));
 });
+test("registration scan stops on ambiguous YAML and links before regeneration", (t) => {
+  const root = fixture(t),
+    outside = fixture(t);
+  for (const path of [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "doc/AGENTS.md",
+    "doc/CLAUDE.md",
+    ".agents/skills",
+  ])
+    cpSync(path, join(root, path), { recursive: true });
+  check(root, true);
+  const external = join(outside, "SKILL.md");
+  put(external, "---\nname: external\n---\n");
+  const original = read(external);
+  for (const client of [".agents", ".claude", ".grok", ".codex"]) {
+    const dir = join(root, client, "skills", "alternate");
+    const file = join(dir, "SKILL.md");
+    for (const yaml of [
+      '"name": >-\n  l-release',
+      '{"name":"l-release","description":"example"}',
+      "name: unrelated\nname: l-release",
+      'name: "l-\\u0072elease"',
+    ]) {
+      put(file, "---\n" + yaml + "\n---\n");
+      assert.throws(() => check(root), /frontmatter|registration/);
+      assert.throws(() => check(root, true), /frontmatter|registration/);
+    }
+    unlinkSync(file);
+    for (const [target, link] of [
+      [external, file],
+      [outside, join(dir, "external")],
+      [dir, join(dir, "loop")],
+      [join(dir, "missing"), file],
+    ]) {
+      symlinkSync(target, link);
+      assert.throws(() => check(root), /symlink/);
+      assert.throws(() => check(root, true), /symlink/);
+      unlinkSync(link);
+    }
+    assert.equal(read(external), original);
+    check(root);
+  }
+});
 test("site and package boundaries", () => {
   assert.deepEqual(JSON.parse(read("package.json")).files, [
     "dist",

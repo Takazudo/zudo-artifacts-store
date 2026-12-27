@@ -15,11 +15,55 @@ export const names = [
   "l-deps-bump",
 ];
 const alias = "l-make-release";
+// This dependency-free checker accepts a flat frontmatter mapping. Do not
+// guess at YAML aliases, flow mappings, folded values or escaped keys.
+function registration(file) {
+  const invalid = "unsupported skill frontmatter: " + file;
+  const lines = readFileSync(file, "utf8")
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/);
+  assert(lines.shift() === "---", invalid);
+  const end = lines.indexOf("---");
+  assert(end >= 0, invalid);
+  let name;
+  for (const line of lines.slice(0, end)) {
+    if (/^\s*(?:#.*)?$/.test(line)) continue;
+    const field = /^(?:"([\w-]+)"|'([\w-]+)'|([\w-]+))[ \t]*:[ \t]+(.+)$/.exec(
+      line,
+    );
+    assert(field, invalid);
+    const key = field[1] ?? field[2] ?? field[3];
+    const value = field[4].trim();
+    assert(value && !/^[&*!>|{\[]/.test(value), invalid);
+    if (key !== "name") continue;
+    const scalar = /^(?:"([\w.-]+)"|'([\w.-]+)'|([\w.-]+))(?:\s+#.*)?$/.exec(
+      value,
+    );
+    assert(scalar && !name, invalid);
+    name = scalar[1] ?? scalar[2] ?? scalar[3];
+  }
+  assert(name, invalid);
+  return name;
+}
+
+function* skillFiles(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const file = join(dir, entry.name);
+    assert(!entry.isSymbolicLink(), "symlink in skills: " + file);
+    if (entry.isDirectory()) yield* skillFiles(file);
+    else if (entry.name === "SKILL.md") {
+      assert(entry.isFile(), file);
+      yield file;
+    }
+  }
+}
+
 export function check(root = ".", write = false) {
   const stat = (p) => lstatSync(join(root, p), { throwIfNoEntry: false });
   function regular(p) {
-    for (let d = p; d !== "."; d = dirname(d))
-      assert(!stat(d)?.isSymbolicLink(), d);
+    if (p === ".") return;
+    regular(dirname(p));
+    assert(!stat(p)?.isSymbolicLink(), "symlink: " + p);
   }
   function read(p) {
     regular(p);
@@ -39,35 +83,21 @@ export function check(root = ".", write = false) {
   const managed = new Set([...names, alias]);
   for (const client of [".agents", ".claude", ".grok", ".codex"]) {
     const dir = join(client, "skills");
-    if (!stat(dir)) continue;
     regular(dir);
-    for (const entry of readdirSync(join(root, dir), {
-      recursive: true,
-      withFileTypes: true,
-    })) {
-      if (entry.name !== "SKILL.md" || !entry.isFile()) continue;
-      const file = join(entry.parentPath, entry.name);
-      const header = readFileSync(file, "utf8").match(
-        /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\s*$/m,
-      )?.[1];
-      if (!header) continue;
-      for (const match of header.matchAll(
-        /^[ \t]*["']?name["']?[ \t]*:[ \t]*["']?([\w-]+)["']?[ \t]*(?:#.*)?\r?$/gm,
-      )) {
-        const declared = match[1];
-        if (managed.has(declared)) {
+    if (!stat(dir)) continue;
+    for (const file of skillFiles(join(root, dir))) {
+      const declared = registration(file);
+      if (managed.has(declared)) {
+        assert(
+          client !== ".codex" && file === join(root, dir, declared, "SKILL.md"),
+          "duplicate registration: " + file,
+        );
+      } else {
+        for (const name of managed)
           assert(
-            client !== ".codex" &&
-              file === join(root, dir, declared, "SKILL.md"),
-            "duplicate registration: " + file,
+            file !== join(root, dir, name, "SKILL.md"),
+            "unrelated registration: " + file,
           );
-        } else {
-          for (const name of managed)
-            assert(
-              file !== join(root, dir, name, "SKILL.md"),
-              "unrelated registration: " + file,
-            );
-        }
       }
     }
   }
