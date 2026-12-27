@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  readdirSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join, dirname } from "node:path";
 export const names = [
   "l-release",
@@ -27,6 +33,43 @@ export function check(root = ".", write = false) {
     if (!dir)
       for (const name of names)
         assert(guide.includes(".agents/skills/" + name + "/SKILL.md"));
+  }
+  // Check frontmatter before generating anything. A second registration
+  // can use an unrelated directory name or an alternate nested path.
+  const managed = new Set([...names, alias]);
+  for (const client of [".agents", ".claude", ".grok", ".codex"]) {
+    const dir = join(client, "skills");
+    if (!stat(dir)) continue;
+    regular(dir);
+    for (const entry of readdirSync(join(root, dir), {
+      recursive: true,
+      withFileTypes: true,
+    })) {
+      if (entry.name !== "SKILL.md" || !entry.isFile()) continue;
+      const file = join(entry.parentPath, entry.name);
+      const header = readFileSync(file, "utf8").match(
+        /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\s*$/m,
+      )?.[1];
+      if (!header) continue;
+      for (const match of header.matchAll(
+        /^[ \t]*["']?name["']?[ \t]*:[ \t]*["']?([\w-]+)["']?[ \t]*(?:#.*)?\r?$/gm,
+      )) {
+        const declared = match[1];
+        if (managed.has(declared)) {
+          assert(
+            client !== ".codex" &&
+              file === join(root, dir, declared, "SKILL.md"),
+            "duplicate registration: " + file,
+          );
+        } else {
+          for (const name of managed)
+            assert(
+              file !== join(root, dir, name, "SKILL.md"),
+              "unrelated registration: " + file,
+            );
+        }
+      }
+    }
   }
   const bodies = new Set();
   for (const name of [...names, alias]) {

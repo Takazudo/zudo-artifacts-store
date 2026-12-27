@@ -1,5 +1,7 @@
 // Read-only decision aid. GitHub and the release CLI remain authoritative.
 import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+
 export function decision(round, current) {
   if (
     round.target !== "main" ||
@@ -7,33 +9,48 @@ export function decision(round, current) {
     round.kind !== "release"
   )
     return "development";
+  const { base, head, develop, destinations } = round;
+  const { checks, approval } = current;
   if (
-    !round.base ||
-    !round.head ||
-    !round.develop ||
-    round.head !== current.head ||
-    round.base !== current.base ||
-    round.develop !== current.included
+    !base ||
+    !head ||
+    !develop ||
+    develop !== current.included ||
+    ![current, checks, approval].every(
+      (snapshot) => snapshot?.head === head && snapshot?.base === base,
+    )
   )
     return "refresh";
   if (
+    !Array.isArray(destinations) ||
+    !destinations.length ||
+    destinations.some((name) => typeof name !== "string" || !name.trim()) ||
+    new Set(destinations).size !== destinations.length ||
+    !isDeepStrictEqual(approval.destinations, destinations) ||
+    approval.approved !== true
+  )
+    return "hold";
+  if (
     !["verify", "engines-floor", "validate", ...(current.required ?? [])].every(
-      (name) => current.checks?.[name] === "success",
+      (name) => checks.results?.[name] === "success",
     )
   )
     return "hold";
-  if (!current.approved) return "hold";
   if (!current.accepted) return "merge";
   if (current.accepted !== current.main || current.push !== "success")
     return "hold";
+  const { targets } = current;
   if (
-    !Array.isArray(current.targets) ||
-    current.targets.some(
-      (t) => !["verified", "skip", "ready"].includes(t.state),
+    !Array.isArray(targets) ||
+    targets.length !== destinations.length ||
+    destinations.some(
+      (name, index) =>
+        targets[index]?.name !== name ||
+        !["verified", "skipped", "ready"].includes(targets[index].state),
     )
   )
     return "hold";
-  return current.targets.find((t) => t.state === "ready")?.name ?? "sync";
+  return targets.find((t) => t.state === "ready")?.name ?? "sync";
 }
 if (import.meta.main) {
   const [round, current] = process.argv

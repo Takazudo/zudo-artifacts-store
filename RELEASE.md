@@ -67,8 +67,9 @@ inputs, approvals, PR, checks, run IDs and independent results.
    Capture both full SHAs M and D. Review `git log M..D` and the actual
    diff with l-release-audit. Stop for unauthorized extras on narrow requests.
    Serialize writers with a single repository release reservation covering
-   both destinations. Atomically create refs/heads/release/round via GitHub's
-   create-ref API at M. On collision read the ledger and join as observer.
+   both destinations. Run `node scripts/agent-workflows/claim.mjs --claim M` with the literal
+   full SHA to create refs/heads/release/round once. Only claimed succeeds.
+   On hold inspect the ref and ledger as observer, never retry blindly.
    Only the recorded owner continues. Recheck remote facts after claiming.
    Retain the reservation on interruption. After completion the owner may
    remove only that unchanged reservation. Never overwrite a ref.
@@ -132,6 +133,10 @@ consumer imports and fixtures on the `engines.node` floor.
 
 ## Ambiguous outcomes
 
+A hold from resume or verify means missing or ambiguous publish evidence.
+Only a completed explicitly skipped job or publish step on the original
+attempt proves that the attempt never started publication.
+
 A publish step that errors does not prove that nothing was published, and a missing
 registry entry right after a success can be propagation delay.
 
@@ -165,12 +170,18 @@ Done once by the operator in the browser; not part of any release.
 
 Use `node scripts/agent-workflows/evidence.mjs ROUND.json CURRENT.json`
 as a read-only cross-check before merging or continuing delivery. Supply
-local snapshots outside the repository. Round contains kind (release),
-target (main), base, head and develop SHAs. Current contains target, head,
-base, included (frozen develop SHA), checks keyed by job name, required
-(additional job names) and approved (boolean). After merge include accepted
-and main SHAs, push conclusion and ordered targets with name and state
-(verified, skip, ready or unknown). Only record ready after the authoritative
-target checks, including the existing release CLI decision and confirmation.
-A target name identifies the next record to inspect, never permission to
-dispatch. Reconcile each result remotely before continuing.
+local snapshots outside the repository. Freeze the round's kind (release),
+target (main), base, head and develop SHAs and ordered destinations (npm
+latest and production site). Current contains target, head, base, included
+(frozen develop SHA), required (additional job names), checks and approval.
+Checks contains its own head, base and results keyed by job name. Approval
+contains its own head, base, approved boolean and frozen destinations.
+Obtain both records independently for the reviewed pair. Never rewrite
+old evidence to match a new snapshot.
+
+After merge include accepted and main SHAs, push conclusion and one
+ordered target per destination with name and state (verified, skipped,
+ready or unknown). Only record ready after the authoritative target checks,
+including the existing release CLI decision and confirmation. A target name
+identifies the next record to inspect, never permission to dispatch.
+Reconcile each result remotely before continuing.

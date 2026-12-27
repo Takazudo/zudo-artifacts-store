@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -61,6 +61,15 @@ test("standalone root and doc imports, canonical entries and alias without HOME"
     unlinkSync(file);
     if (p.endsWith("CLAUDE.md")) put(file, "@AGENTS.md\n");
     check(root, true);
+  }
+  for (const client of [".agents", ".claude", ".codex", ".grok"]) {
+    const file = join(root, client, "skills", "another-path", "SKILL.md");
+    put(file, '---\nname: "l-release" # duplicate\n---\n');
+    assert.throws(() => check(root, true), /duplicate registration/);
+    put(file, "---\nname: unrelated\n---\n");
+    const before = read(file);
+    check(root, true);
+    assert.equal(read(file), before);
   }
   unlinkSync(join(root, ".agents/skills/l-release/SKILL.md"));
   assert.throws(() => check(root));
@@ -246,62 +255,168 @@ test("actual CI routes and protected dispatch", () => {
     2,
   );
 });
-test("fake writer coalesces claims and reconciles targets on fresh evidence", () => {
+test("checks and approval each bind the reviewed head and base", () => {
   const round = {
     kind: "release",
     target: "main",
-    head: "H",
     base: "B",
+    head: "H",
     develop: "D",
+    destinations: ["first", "second"],
+  };
+  const binding = { head: "H", base: "B" };
+  const results = {
+    verify: "success",
+    validate: "success",
+    "engines-floor": "success",
   };
   const current = {
-    ...round,
+    target: "main",
+    ...binding,
     included: "D",
     develop: "later",
-    approved: true,
-    checks: {
-      verify: "success",
-      validate: "success",
-      "engines-floor": "success",
+    checks: { ...binding, results },
+    approval: {
+      ...binding,
+      approved: true,
+      destinations: [...round.destinations],
     },
   };
-  const writes = [];
-  const claims = new Set();
-  function act(state) {
-    const action = decision(round, state);
-    if (["merge", "first", "second"].includes(action) && !claims.has(action)) {
-      claims.add(action);
-      writes.push(action);
-    }
-  }
+  assert.equal(decision(round, current), "merge");
   for (const kind of ["feature", "sync"])
-    act({ ...current, target: "develop", kind });
-  act({ ...current, checks: { ...current.checks, verify: "skipped" } });
-  act({ ...current, base: "changed" });
-  act({ ...current, head: "bot" });
-  act({ ...current, included: "later" });
-  assert.deepEqual(writes, []);
-  act(current);
-  act(current);
-  round.head = "bot";
-  current.head = "bot";
-  Object.assign(current, {
-    accepted: "M",
-    main: "M",
-    push: "success",
-    targets: [
-      { name: "first", state: "ready" },
-      { name: "second", state: "ready" },
+    assert.equal(
+      decision({ ...round, kind }, { ...current, target: "develop" }),
+      "development",
+    );
+  assert.equal(decision(round, { ...current, included: "later" }), "refresh");
+  assert.equal(
+    decision(round, {
+      ...current,
+      checks: { ...binding, results: { ...results, verify: "skipped" } },
+    }),
+    "hold",
+  );
+  for (const changed of [{ head: "bot" }, { base: "moved" }]) {
+    const revised = { ...round, ...changed };
+    const now = { ...current, ...changed };
+    assert.equal(decision(revised, now), "refresh");
+    now.checks = { ...current.checks, ...changed };
+    assert.equal(decision(revised, now), "refresh");
+    now.approval = { ...current.approval, ...changed };
+    assert.equal(decision(revised, now), "merge");
+    assert.equal(
+      decision(revised, { ...now, checks: current.checks }),
+      "refresh",
+    );
+  }
+  Object.assign(current, { accepted: "M", main: "M", push: "success" });
+  const first = { name: "first", state: "verified" },
+    second = { name: "second", state: "verified" };
+  for (const targets of [
+    undefined,
+    [],
+    [first],
+    [first, null],
+    [first, first],
+    [second, first],
+    [first, {}],
+    [first, { ...second, state: "unknown" }],
+    [first, second, first],
+  ]) {
+    assert.equal(decision(round, { ...current, targets }), "hold");
+  }
+  for (const destinations of [undefined, [], ["first"], ["first", "first"]])
+    assert.equal(
+      decision(
+        { ...round, destinations },
+        { ...current, targets: [first, second] },
+      ),
+      "hold",
+    );
+  const writes = [];
+  for (const targets of [
+    [
+      { ...first, state: "ready" },
+      { ...second, state: "ready" },
     ],
-  });
-  act(current);
-  current.targets[0].state = "verified";
-  current.targets[1].state = "unknown";
-  assert.equal(decision(round, current), "hold");
-  claims.clear();
-  current.targets[1].state = "ready";
-  act(current);
-  assert.deepEqual(writes, ["merge", "first", "second"]);
+    [first, { ...second, state: "ready" }],
+    [first, second],
+  ]) {
+    writes.push(decision(round, { ...current, targets }));
+  }
+  assert.deepEqual(writes, ["first", "second", "sync"]);
+  assert.equal(
+    decision(round, {
+      ...current,
+      targets: [first, { ...second, state: "skipped" }],
+    }),
+    "sync",
+  );
+});
+
+test("independent writers contend on a shared create-only Git ref", async (t) => {
+  const root = fixture(t);
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: root,
+      encoding: "utf8",
+      stdio: "pipe",
+    }).trim();
+  git("init", "-b", "main");
+  git(
+    "-c",
+    "user.name=test",
+    "-c",
+    "user.email=test@example.invalid",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "base",
+  );
+  const sha = git("rev-parse", "HEAD");
+  const mock = join(root, "mock.mjs");
+  put(
+    mock,
+    `
+ import cp from 'node:child_process'
+ import {syncBuiltinESMExports} from 'node:module'
+ import assert from 'node:assert/strict'
+ const exec=cp.execFileSync
+ cp.execFileSync=(cmd,args)=>{
+ assert.equal(cmd,"gh")
+ const ref='refs/heads/release/round'
+ const sha=process.argv.at(-1)
+ assert.deepEqual(args,['api','--hostname','github.com','-X','POST','repos/Takazudo/zudo-artifacts-store/git/refs','-f','ref='+ref,'-f','sha='+sha])
+ exec("git",["update-ref",ref,sha,"0".repeat(40)],{stdio:"pipe"})
+ return JSON.stringify({ref,object:{sha}})
+ }
+ syncBuiltinESMExports()
+ `,
+  );
+  const start = () =>
+    new Promise((resolve, reject) => {
+      execFile(
+        process.execPath,
+        [
+          "--import",
+          mock,
+          join(process.cwd(), "scripts/agent-workflows/claim.mjs"),
+          "--claim",
+          sha,
+        ],
+        { cwd: root },
+        (err, out) => {
+          if (err && out.trim() !== "hold") reject(err);
+          else resolve(out.trim());
+        },
+      );
+    });
+  assert.deepEqual((await Promise.all([start(), start()])).sort(), [
+    "claimed",
+    "hold",
+  ]);
+  assert.equal(git("rev-parse", "refs/heads/release/round"), sha);
+  assert.equal(await start(), "hold");
 });
 
 test("prepare accepts only the captured develop merge even as develop advances", (t) => {
@@ -349,4 +464,105 @@ test("prepare accepts only the captured develop merge even as develop advances",
   prepare(frozen);
   assert.equal(git("ls-files", "later"), "");
   assert.match(git("branch", "--show-current"), /^release\/v/);
+});
+
+test("real resume and verify CLI hold on incomplete publish evidence", (t) => {
+  const root = fixture(t);
+  const mock = join(root, "mock.mjs");
+  put(
+    mock,
+    `
+ import cp from "node:child_process";
+ import {syncBuiltinESMExports} from "node:module";
+ import assert from "node:assert/strict";
+ globalThis.fetch=async()=>Response.json({name:"@takazudo/zudo-artifacts-store","dist-tags":{latest:"0.1.0"},versions:{"0.1.0":{}}})
+ const exec=cp.execFileSync
+ cp.execFileSync=(cmd,args,opts)=>{
+ if(cmd==="git")return exec(cmd,args,opts)
+ assert.equal(cmd,"gh")
+ assert.equal(args.length,4)
+ const path=args[3]
+ const run={status:"completed",run_attempt:1,head_sha:"M",conclusion:"success"}
+ let data
+ if(path.endsWith("/commits/main"))data={sha:"M"}
+ else if(path.includes("/contents/package.json"))data={content:Buffer.from('{"version":"0.2.0"}').toString("base64")}
+ else if(path.includes("/pulls?"))data=[]
+ else if(path.includes("/ci.yml/"))data={workflow_runs:[{...run,id:10}]}
+ else if(path.includes("/publish-zudo-artifacts-store.yml/"))data={workflow_runs:[
+ {...run,id:11,display_title:"Release dry-run 0.2.0 at M"},
+ {...run,id:12,conclusion:"failure",display_title:"Release publish 0.2.0 at M"}]}
+ else if(path.includes("/runs/12/jobs"))data={jobs:JSON.parse(process.env.MOCK_JOBS)}
+ else throw Error(path)
+ return JSON.stringify(data)
+ }
+ syncBuiltinESMExports()
+ `,
+  );
+  const cli = (command, jobs) =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          "--import",
+          mock,
+          "scripts/release/release.mjs",
+          command,
+          "--version",
+          "0.2.0",
+        ],
+        {
+          env: { ...process.env, MOCK_JOBS: JSON.stringify(jobs) },
+          encoding: "utf8",
+        },
+      ),
+    );
+  const skipped = {
+    name: "publish",
+    status: "completed",
+    conclusion: "skipped",
+  };
+  for (const jobs of [
+    [],
+    [
+      {
+        name: "publish",
+        status: "completed",
+        conclusion: "failure",
+        steps: [],
+      },
+    ],
+    [
+      {
+        name: "publish",
+        status: "completed",
+        conclusion: "failure",
+        steps: [
+          {
+            name: "Publish the exact archive once through npm OIDC",
+            status: "queued",
+          },
+        ],
+      },
+    ],
+  ]) {
+    assert.equal(cli("resume", jobs).next.step, "hold");
+    assert.equal(cli("verify", jobs).verdict, "hold");
+  }
+  assert.equal(cli("resume", [skipped]).next.step, "publish");
+  const attempt = (conclusion) => [
+    {
+      name: "publish",
+      status: "completed",
+      conclusion: "failure",
+      steps: [
+        {
+          name: "Publish the exact archive once through npm OIDC",
+          status: "completed",
+          conclusion,
+        },
+      ],
+    },
+  ];
+  assert.equal(cli("resume", attempt("skipped")).next.step, "publish");
+  assert.equal(cli("resume", attempt("failure")).next.step, "reconcile");
 });
