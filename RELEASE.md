@@ -1,8 +1,8 @@
 # Releasing @takazudo/zudo-artifacts-store
 
-This file is the canonical release procedure. The `l-make-release` skill
-(`.claude/skills/l-make-release`, linked from `.codex/skills` and `.agents/skills`)
-follows it, and `scripts/release/release.mjs` performs its deterministic steps.
+This file is the canonical release procedure. Use
+`.agents/skills/l-release/SKILL.md` (legacy alias `l-make-release`)
+and `scripts/release/release.mjs` for its deterministic steps.
 
 Publication happens only in `.github/workflows/publish-zudo-artifacts-store.yml`
 on protected `main`, through npm trusted publishing (GitHub OIDC). There is no npm
@@ -56,15 +56,41 @@ node scripts/release/release.mjs status [--version X.Y.Z]
 It reads `main`, its CI, open release PRs, earlier release runs and the registry, and
 prints the next safe step. `resume --version X.Y.Z` prints the same for a known target.
 
-1. **Plan.** `node scripts/release/release.mjs plan [patch|minor|major|X.Y.Z]` prints
-   the base version, the target and the reason. Stop on unreviewed or empty notes.
-2. **Prepare.** From a clean checkout at the current `origin/main`, run
-   `node scripts/release/release.mjs prepare [choice]`. It creates `release/vX.Y.Z`,
-   sets `package.json` `version` and moves the Unreleased notes under `## X.Y.Z (date)`.
-   Review the diff, commit `release: X.Y.Z`, push and open a PR to `main`.
-3. **Merge.** Wait for the required `verify` check on the PR head and merge under the
-   normal branch policy (regular merge). Then wait for the CI push run on the merge
-   commit to succeed.
+Inspect open and merged PRs, remote release branches, runs, registry and
+deployment records even if status suggests planning. Resume an existing round
+with l-release-recover first. Unknown facts, missing permissions, drift or
+conflicting ownership stop work. Keep a tracking issue ledger per destination
+(npm latest and production site) with last verified delivery SHA, frozen
+inputs, approvals, PR, checks, run IDs and independent results.
+
+1. **Freeze.** For an authorized new round fetch origin main and develop.
+   Capture both full SHAs M and D. Review `git log M..D` and the actual
+   diff with l-release-audit. Stop for unauthorized extras on narrow requests.
+   Serialize writers with a single repository release reservation covering
+   both destinations. Atomically create refs/heads/release/round via GitHub's
+   create-ref API at M. On collision read the ledger and join as observer.
+   Only the recorded owner continues. Recheck remote facts after claiming.
+   Retain the reservation on interruption. After completion the owner may
+   remove only that unchanged reservation. Never overwrite a ref.
+2. **Prepare.** From clean M create a temporary local branch and
+   `git merge --no-ff D` using the literal frozen SHA. Keep later work out.
+   Repair documentation and reviewed Unreleased notes there. Commit repairs.
+   Compare each target against its own delivered tree. Record skips with reasons.
+   For site-only changes omit the version and npm steps. Otherwise run
+   `node scripts/release/release.mjs plan [choice]` for the combined impact
+   then `node scripts/release/release.mjs prepare [choice] --develop D`.
+   Supply required approval flags. Review package version and dated changelog,
+   regenerate affected derived files, run project checks and commit the bump.
+   Push the release branch and open a PR to main.
+3. **Merge.** Re-audit the final diff including bot changes. Require current
+   successful verify, engines-floor and validate plus all applicable checks
+   and approvals on the exact head and base. Missing or skipped is a hold.
+   Refresh evidence on either SHA change. With authority merge normally
+   preserving history. Record accepted SHA and require its successful main
+   CI push run. Check main still equals that SHA before each dispatch.
+   Track the automatic Documentation run separately per doc/AGENTS.md.
+   Verify deployment revision and smoke changed routes in both languages.
+   Never dispatch production for a skipped target.
 4. **Dry-run.** `node scripts/release/release.mjs dry-run --version X.Y.Z` dispatches
    the release workflow in `dry-run` mode on the exact `main` revision, waits, downloads
    `release-<run>-1` and verifies `evidence.json` (run, attempt, revision, version, CI run,
@@ -87,6 +113,11 @@ prints the next safe step. `resume --version X.Y.Z` prints the same for a known 
 6. **Report.** `node scripts/release/release.mjs verify --version X.Y.Z` prints the
    read-only verdict. Record the version, revision, run IDs, SHA-256, integrity and
    provenance URL in the release tracking issue.
+
+7. **Sync.** Open or resume a history-preserving PR from accepted main
+   to current develop. Preserve concurrent work, verify checks and ancestry
+   after merge, then record results and release the reservation. Sync failures
+   never repeat delivery.
 
 ## Consumer checks
 
@@ -129,3 +160,17 @@ Done once by the operator in the browser; not part of any release.
    reviewer, no secrets or variables.
 4. Protect `main`: pull request required, required status check `verify` from GitHub
    Actions, branches up to date, no bypass, no force pushes, no deletion.
+
+## Checking the ledger
+
+Use `node scripts/agent-workflows/evidence.mjs ROUND.json CURRENT.json`
+as a read-only cross-check before merging or continuing delivery. Supply
+local snapshots outside the repository. Round contains kind (release),
+target (main), base, head and develop SHAs. Current contains target, head,
+base, included (frozen develop SHA), checks keyed by job name, required
+(additional job names) and approved (boolean). After merge include accepted
+and main SHAs, push conclusion and ordered targets with name and state
+(verified, skip, ready or unknown). Only record ready after the authoritative
+target checks, including the existing release CLI decision and confirmation.
+A target name identifies the next record to inspect, never permission to
+dispatch. Reconcile each result remotely before continuing.

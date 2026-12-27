@@ -304,7 +304,18 @@ async function publishRelease({ version, rehearsal, digest, confirm, yes }) {
 function prepare({ positional, options }) {
   assert.equal(git("status", "--porcelain=v1", "--untracked-files=all"), "", "dirty checkout");
   git("fetch", "--quiet", "origin", "main");
-  assert.equal(git("rev-parse", "HEAD"), git("rev-parse", "origin/main"), "start from the current origin/main");
+  const main = git("rev-parse", "origin/main");
+  if (Object.hasOwn(options, "develop")) {
+    assert.match(options.develop, /^[0-9a-f]{40}$/);
+    git("fetch", "--quiet", "origin", "develop");
+    git("merge-base", "--is-ancestor", options.develop, "origin/develop");
+    const commits = git("rev-list", "--first-parent", "--reverse", "--parents", main + "..HEAD").split("\n");
+    assert.deepEqual(commits[0].split(" ").slice(1), [main, options.develop], "expected frozen merge from current main");
+    assert.ok(commits.slice(1).every(line => line.split(" ").length === 2), "unexpected later merge");
+    assert.equal(readJSON("package.json").version, JSON.parse(git("show", main + ":package.json")).version);
+  } else {
+    assert.equal(git("rev-parse", "HEAD"), main, "start from the current origin/main");
+  }
   const base = readJSON("package.json").version;
   const result = plan(base, readFileSync("CHANGELOG.md", "utf8"), positional[0], options["major-approved"]);
   const branch = `release/v${result.version}`;
