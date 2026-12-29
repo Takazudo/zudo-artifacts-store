@@ -16,9 +16,9 @@
     "package:production": "node scripts/package.mjs && cf deploy --prebuilt --mode production --dry-run"
   },
   "dependencies": {
-    "@takazudo/zfb": "10.2.0",
-    "@takazudo/zfb-md-wasm": "10.2.0",
-    "@takazudo/zfb-runtime": "10.2.0",
+    "@takazudo/zfb": "10.2.1",
+    "@takazudo/zfb-md-wasm": "10.2.1",
+    "@takazudo/zfb-runtime": "10.2.1",
     "@takazudo/zudo-doc": "19.3.1",
     "diff": "9.0.0",
     "minisearch": "7.3.0",
