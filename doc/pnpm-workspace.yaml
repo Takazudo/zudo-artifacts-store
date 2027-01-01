@@ -3,6 +3,9 @@ packages:
 allowBuilds:
   workerd: true
   esbuild: true
+trustPolicyExclude:
+  - '@takazudo/*'
+
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:
   - '@takazudo/*'
